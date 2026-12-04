@@ -1,12 +1,16 @@
 import { Canvas } from "@react-three/fiber";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LabScene from "./components/LabScene";
+import StorageRoom from "./components/cinematic/StorageRoom";
+import EquipmentRoom from "./components/cinematic/EquipmentRoom";
 import Inventory from "./ui/Inventory";
 import MobileLabControls from "./ui/MobileLabControls";
 import LabGuide from "./ui/LabGuide";
 import LabCompanion from "./ui/LabCompanion";
 import ReactionTable from "./ui/ReactionTable";
 import WelcomeScreen from "./ui/WelcomeScreen";
+import PreparationPanel from "./components/ui/PreparationPanel";
+import InventoryBelt from "./components/simulation/InventoryBelt";
 import { loadChemicals, NCERT_REACTIONS } from "./data/ncertChemicals";
 import { calculateOutcome } from "./data/simulation";
 import { getChemicalColor, getReactionColor } from "./data/chemicalVisuals";
@@ -18,9 +22,10 @@ import { saveUserProfile, signOutUser } from "./data/firebaseClient";
 import { localizeScienceHindi, useLanguage } from "./i18n";
 import ExperimentOverlay from "./components/simulation/ExperimentOverlay";
 import { useReactionSimulation } from "./components/simulation/useReactionSimulation";
-import { getReactionStation } from "./components/simulation/simulationEngine";
+import { getReactionStation, classifyReactionCategory, buildExperimentConfig } from "./components/simulation/simulationEngine";
 import { stationPosition } from "./data/labStations";
 import ReactionShowcaseModal from "./ui/ReactionShowcaseModal";
+import { useExperimentPreparation, PREPARATION_STEPS } from "./hooks/useExperimentPreparation";
 import "./App.css";
 
 const StudyRoomPanel = lazy(() => import("./ui/StudyRoomPanel"));
@@ -187,6 +192,10 @@ export default function App() {
   const [benchSelection, setBenchSelection] = useState([]);
   const [reactionResult, setReactionResult] = useState(null);
   const [reactionTableOpen, setReactionTableOpen] = useState(false);
+  const [safetyGear, setSafetyGear] = useState({ coat: false, gloves: false, goggles: false });
+  const safetyGearRef = useRef(safetyGear);
+  safetyGearRef.current = safetyGear;
+  const pendingReactionAction = useRef(null);
   const [resultExportMessage, setResultExportMessage] = useState("");
   const [enteredLab, setEnteredLab] = useState(false);
   const [entrySequence, setEntrySequence] = useState(false);
@@ -198,11 +207,19 @@ export default function App() {
   const [showcaseOpen, setShowcaseOpen] = useState(false);
   const [graphicsQuality, setGraphicsQuality] = useState(() => {
     try {
-      return window.localStorage.getItem("chemistry-world-graphics") || "medium";
+      const saved = window.localStorage.getItem("chemistry-world-graphics");
+      if (saved) return saved;
+      const compactScreen = window.matchMedia("(max-width: 760px), (pointer: coarse)").matches;
+      const limitedCpu = (navigator.hardwareConcurrency || 8) <= 4;
+      const limitedMemory = (navigator.deviceMemory || 8) <= 4;
+      return compactScreen || limitedCpu || limitedMemory ? "low" : "medium";
     } catch {
       return "medium";
     }
   });
+  const [preparationMode, setPreparationMode] = useState(false);
+  const [selectedExperimentId, setSelectedExperimentId] = useState(null);
+
   const handleSetGraphicsQuality = (level) => {
     setGraphicsQuality(level);
     try {
@@ -229,6 +246,35 @@ export default function App() {
   const nearTable = activeStation !== null;
   const reactionRun = useRef(0);
   const entryTimer = useRef(null);
+
+  const warnSafetyGearMissing = useCallback(() => {
+    const hint = language === "hi"
+      ? "पहले प्रवेश द्वार के पास से लैब कोट, दस्ताने और सुरक्षा चश्मा पहनें।"
+      : "Collect and wear the lab coat, gloves, and safety goggles from the stand near the entrance first.";
+    setTableHint(hint);
+    window.setTimeout(() => setTableHint(""), 5200);
+  }, [language]);
+  const requestSafetyGear = useCallback((action, continueAfterPickup = false) => {
+    const worn = safetyGearRef.current;
+    if (worn.coat && worn.gloves && worn.goggles) {
+      action();
+      return;
+    }
+    if (continueAfterPickup) pendingReactionAction.current = action;
+    warnSafetyGearMissing();
+  }, [warnSafetyGearMissing]);
+  const collectSafetyGear = useCallback((itemId) => {
+    if (!["coat", "gloves", "goggles"].includes(itemId) || safetyGearRef.current[itemId]) return;
+    soundManager.playPickupSound();
+    const updated = { ...safetyGearRef.current, [itemId]: true };
+    safetyGearRef.current = updated;
+    setSafetyGear(updated);
+    if (updated.coat && updated.gloves && updated.goggles && pendingReactionAction.current) {
+      const continueReaction = pendingReactionAction.current;
+      pendingReactionAction.current = null;
+      window.setTimeout(continueReaction, 250);
+    }
+  }, []);
 
   useEffect(() => {
     if (!nearTable || reactionResult || quizOpen || quizSeated) setReactionTableOpen(false);
@@ -310,6 +356,60 @@ export default function App() {
     return activeStation === "main";
   }), [classReactions, activeStation]);
 
+  // Initialize only after the selected class catalogue has been derived.
+  const preparation = useExperimentPreparation({
+    experiments: classReactions,
+    chemicals: classAllChemicals,
+    selectedExperimentId,
+    onStepChange: (stepId, stepIndex) => {
+      console.log('[Preparation] Step changed:', stepId, stepIndex);
+    },
+    onComplete: (experimentData) => {
+      requestSafetyGear(() => {
+        console.log('[Preparation] Experiment preparation complete:', experimentData);
+        const { experiment, chemicals } = experimentData;
+        const samples = chemicals.map((chem) => {
+          const chemData = classAllChemicals[chem.id] || { id: chem.id, name: chem.id, formula: chem.id };
+          return { ...chemData, mass: chem.quantity, concentration: chem.concentration };
+        });
+        const reaction = classReactions.find((item) => item.id === experiment.id);
+        if (reaction) {
+          const outcome = calculateOutcome(reaction, samples, allChemicals);
+          setReactionResult({
+            ...reaction,
+            runId: ++reactionRun.current,
+            samples,
+            outcome,
+            stationPosition: stationPosition(getReactionStation(reaction)),
+            preparationData: experimentData,
+          });
+          animateCharacter("pour");
+          if (profile) {
+            const updated = {
+              ...profile,
+              reactionHistory: [{
+                id: reaction.id,
+                title: reaction.chapter ?? reaction.name ?? "Chemical reaction",
+                equation: reaction.equation,
+                samples: samples.map(({ name, formula }) => ({ name, formula })),
+                at: new Date().toISOString(),
+              }, ...(profile.reactionHistory ?? [])].slice(0, 100),
+            };
+            setProfile(updated);
+            saveProfile(updated);
+          }
+        }
+        setPreparationMode(false);
+        setSelectedExperimentId(null);
+      }, true);
+    },
+    onCancel: () => {
+      console.log('[Preparation] Preparation cancelled');
+      setPreparationMode(false);
+      setSelectedExperimentId(null);
+    },
+  });
+
   useEffect(() => {
     if (!catalogReady || !rendererReady) return undefined;
     const readyFrame = requestAnimationFrame(() => setSceneReady(true));
@@ -343,12 +443,16 @@ export default function App() {
   }, [enteredLab, reactionResult, quizOpen, quizSeated, uiHidden]);
 
   const addChemical = useCallback((chemical, interaction = {}) => {
+    if (!safetyGearRef.current.gloves) {
+      warnSafetyGearMissing();
+      return;
+    }
     soundManager.playPickupSound();
     animateCharacter("pickup", { position: interaction.position ?? null });
     const sample = { ...chemical, mass };
     setInventory((current) => [...current.filter((item) => item.id !== sample.id), sample]);
     setActiveId(chemical.id);
-  }, [mass]);
+  }, [mass, warnSafetyGearMissing]);
 
   const quickMatches = useMemo(() => {
     const query = quickSearch.trim().toLowerCase();
@@ -392,7 +496,7 @@ export default function App() {
     setReactionResult(null);
   };
 
-  const mixAtTable = () => {
+  const runSelectedReaction = () => {
     const selected = benchSelection.map((id) => inventory.find((item) => item.id === id)).filter(Boolean);
     const selectedIds = selected.map((item) => item.id).sort();
     const reaction = stationReactions.find((candidate) =>
@@ -431,7 +535,13 @@ export default function App() {
     }
   };
 
+  const mixAtTable = () => requestSafetyGear(runSelectedReaction);
+
   const launchShowcaseReaction = useCallback((setup) => {
+    requestSafetyGear(() => launchShowcaseReactionNow(setup), true);
+  }, [requestSafetyGear]);
+
+  const launchShowcaseReactionNow = useCallback((setup) => {
     let targetReaction = NCERT_REACTIONS.find((r) => r.id === setup.id);
     if (!targetReaction) {
       targetReaction = {
@@ -591,25 +701,170 @@ export default function App() {
 
   if (!enteredLab) return <WelcomeScreen onEnter={beginLabEntry} entrySequence={entrySequence} />;
 
+  // Render preparation workflow when in preparation mode
+  if (preparationMode) {
+    const isStorageRoom = preparation.currentRoom === 'storage';
+    const isEquipmentRoom = preparation.currentRoom === 'equipment';
+    const isLabRoom = preparation.currentRoom === 'lab';
+
+    // Storage Room / Equipment Room phases
+    if (isStorageRoom || isEquipmentRoom) {
+      return (
+        <>
+          <Canvas
+            tabIndex={0}
+            shadows={graphicsQuality === "high"}
+            dpr={
+              graphicsQuality === "low"
+                ? [0.6, 0.85]
+                : graphicsQuality === "high"
+                ? [1.0, 1.5]
+                : [0.85, 1.1]
+            }
+            gl={{
+              antialias: graphicsQuality === "high",
+              powerPreference: "high-performance",
+              alpha: false,
+            }}
+            fallback={<div className="lab-render-fallback" role="alert">{t("This browser could not start the 3D lab. Try reloading the page or enabling WebGL.")}</div>}
+            camera={{ position: [0, 1.7, 7], fov: 70 }} onCreated={prepareCanvas}>
+            {isStorageRoom && (
+              <StorageRoom
+                chemicals={classAllChemicals}
+                requiredChemicals={preparation.requirements.chemicals}
+                onChemicalSelect={preparation.collectChemical}
+                onExit={() => preparation.goToStep(preparation.currentStepIndex - 1)}
+                highlightedCategory={preparation.highlightedCategory}
+                isOpen={true}
+              />
+            )}
+            {isEquipmentRoom && (
+              <EquipmentRoom
+                apparatus={preparation.requirements.apparatus}
+                onApparatusSelect={preparation.collectApparatus}
+                onExit={() => preparation.goToStep(preparation.currentStepIndex - 1)}
+                highlightedCategory={preparation.highlightedCategory}
+                isOpen={true}
+              />
+            )}
+          </Canvas>
+          <PreparationPanel
+            language={language}
+            step={preparation.currentStep}
+            stepIndex={preparation.currentStepIndex}
+            progress={preparation.progress}
+            requirements={preparation.requirements}
+            collectedItems={preparation.collectedItems}
+            onNext={preparation.nextStep}
+            onPrevious={preparation.previousStep}
+            onGoToStep={preparation.goToStep}
+            onCollectChemical={preparation.collectChemical}
+            onCollectApparatus={preparation.collectApparatus}
+            onRemoveItem={preparation.removeItem}
+            onVerifyChemicals={preparation.verifyChemicals}
+            onVerifyApparatus={preparation.verifyApparatus}
+            onCancel={preparation.cancelPreparation}
+            canProceed={preparation.canProceed}
+            notifications={preparation.notifications}
+            onDismissNotification={preparation.dismissNotification}
+            PREPARATION_STEPS={preparation.PREPARATION_STEPS}
+          />
+        </>
+      );
+    }
+
+    // Lab Room phase - workstation arrangement
+    if (isLabRoom) {
+      return (
+        <>
+          <Canvas
+            tabIndex={0}
+            shadows={graphicsQuality === "high"}
+            dpr={
+              graphicsQuality === "low"
+                ? [0.6, 0.85]
+                : graphicsQuality === "high"
+                ? [1.0, 1.5]
+                : [0.85, 1.1]
+            }
+            gl={{
+              antialias: graphicsQuality === "high",
+              powerPreference: "high-performance",
+              alpha: false,
+            }}
+            fallback={<div className="lab-render-fallback" role="alert">{t("This browser could not start the 3D lab. Try reloading the page or enabling WebGL.")}</div>}
+            camera={{ position: [0, 1.7, 7], fov: 70 }} onCreated={prepareCanvas}>
+            <LabScene language={language} chemicals={classShelfChemicals} allChemicals={allChemicals} onSelectChemical={addChemical} safetyGear={safetyGear} onCollectSafetyGear={collectSafetyGear} activeId={activeId}
+              compatibleIds={compatibleIds} onNearTable={setActiveStation} reactionResult={reactionResult} simulationState={simulation}
+              onNearQuizSeat={setNearQuizSeat} onSitQuizSeat={setQuizSeated} onInteractQuiz={openQuiz}
+              onInteractChemicalDoor={() => setChemicalDoorOpen((open) => !open)} chemicalDoorOpen={chemicalDoorOpen}
+              onInteractQuizDoor={() => setQuizDoorOpen((open) => !open)} quizDoorOpen={quizDoorOpen}
+              mouseSensitivity={mouseSensitivity} onOpenChemicalSearch={openChemicalSearch} onLeaveChemicalBench={closeChemicalSearch}
+              mobileMoveRef={mobileMoveRef}
+              graphicsQuality={graphicsQuality}
+              onElementSelect={setSelectedElement} onTheorySelect={setSelectedTheory} onInteractionPrompt={setInteractionPrompt} onInteractPoster={(target) => target?.type === "doubt-corner" ? setSelectedTheory({ type: "doubt-corner" }) : setSelectedTheory(target)}
+              standRequest={standRequest} quizSeated={quizSeated}
+              onOpenReactionTable={() => { if (nearTable) { setQuickSearchOpen(false); setSettingsOpen(false); setReactionTableOpen((open) => !open); } }}
+              movementLocked={reactionTableOpen}
+              controlsEnabled={sceneReady && !reactionResult && !quizOpen}
+              selectedClass={profile ? (isExamProfile(profile) ? profile.studyTrack : isAllClassesProfile(profile) ? "all" : profile.classLevel) : null}
+              // Workstation arrangement mode
+              preparationMode={true}
+              workstationItems={preparation.workstationItems}
+              onPlaceOnWorkstation={preparation.placeOnWorkstation}
+              onRemoveFromWorkstation={preparation.removeFromWorkstation}
+              onValidateSetup={preparation.validateSetup}
+              validationResult={preparation.validationResult}
+              collectedItems={preparation.collectedItems}
+            />
+          </Canvas>
+          {!reactionResult && !quizOpen && !quizSeated && !reactionTableOpen && <MobileLabControls moveRef={mobileMoveRef} />}
+          <PreparationPanel
+            language={language}
+            step={preparation.currentStep}
+            stepIndex={preparation.currentStepIndex}
+            progress={preparation.progress}
+            requirements={preparation.requirements}
+            collectedItems={preparation.collectedItems}
+            workstationItems={preparation.workstationItems}
+            validationResult={preparation.validationResult}
+            onNext={preparation.nextStep}
+            onPrevious={preparation.previousStep}
+            onGoToStep={preparation.goToStep}
+            onPlaceOnWorkstation={preparation.placeOnWorkstation}
+            onRemoveFromWorkstation={preparation.removeFromWorkstation}
+            onValidateSetup={preparation.validateSetup}
+            onStartExperiment={preparation.startExperiment}
+            onCancel={preparation.cancelPreparation}
+            canProceed={preparation.canProceed}
+            notifications={preparation.notifications}
+            onDismissNotification={preparation.dismissNotification}
+            PREPARATION_STEPS={preparation.PREPARATION_STEPS}
+          />
+        </>
+      );
+    }
+  }
+
   return <>
     <Canvas
       tabIndex={0}
-      shadows={graphicsQuality !== "low"}
+      shadows={graphicsQuality === "high"}
       dpr={
         graphicsQuality === "low"
-          ? [0.75, 1.0]
+          ? [0.6, 0.85]
           : graphicsQuality === "high"
-          ? [1.5, 2.0]
-          : [1.0, 1.35]
+          ? [1.0, 1.5]
+          : [0.85, 1.1]
       }
       gl={{
-        antialias: graphicsQuality !== "low",
-        powerPreference: graphicsQuality === "low" ? "low-power" : "high-performance",
+        antialias: graphicsQuality === "high",
+        powerPreference: "high-performance",
         alpha: false,
       }}
       fallback={<div className="lab-render-fallback" role="alert">{t("This browser could not start the 3D lab. Try reloading the page or enabling WebGL.")}</div>}
       camera={{ position: [0, 1.7, 7], fov: 70 }} onCreated={prepareCanvas}>
-      <LabScene language={language} chemicals={classShelfChemicals} allChemicals={allChemicals} onSelectChemical={addChemical} activeId={activeId}
+      <LabScene language={language} chemicals={classShelfChemicals} allChemicals={allChemicals} onSelectChemical={addChemical} safetyGear={safetyGear} onCollectSafetyGear={collectSafetyGear} activeId={activeId}
         compatibleIds={compatibleIds} onNearTable={setActiveStation} reactionResult={reactionResult} simulationState={simulation}
         onNearQuizSeat={setNearQuizSeat} onSitQuizSeat={setQuizSeated} onInteractQuiz={openQuiz}
         onInteractChemicalDoor={() => setChemicalDoorOpen((open) => !open)} chemicalDoorOpen={chemicalDoorOpen}
@@ -676,9 +931,9 @@ export default function App() {
           </div>
           <div className="graphics-quality-options" role="radiogroup" aria-label="Graphics Quality">
             {[
-              { id: "low", label: "LOW", desc: language === "hi" ? "तेज़ गति (छायाएं बंद)" : "60 FPS / Battery Saver" },
-              { id: "medium", label: "MED", desc: language === "hi" ? "संतुलित 3D" : "Balanced Standard" },
-              { id: "high", label: "HIGH", desc: language === "hi" ? "अल्ट्रा एचडी + शैडो" : "Ultra HD & Soft Shadows" },
+              { id: "low", label: "LOW", desc: language === "hi" ? "तेज़ प्रदर्शन · कम प्रभाव" : "Smoother play · fewer effects" },
+              { id: "medium", label: "MED", desc: language === "hi" ? "संतुलित 3D" : "Balanced visuals & speed" },
+              { id: "high", label: "HIGH", desc: language === "hi" ? "अधिक विवरण · शैडो" : "More detail · shadows on" },
             ].map(({ id, label, desc }) => (
               <button
                 key={id}
@@ -769,7 +1024,7 @@ export default function App() {
       </header>
       <div className="crosshair">+</div>
       {!reactionTableOpen && tableHint && <div className="table-guidance-toast" role="status">⚗ {tableHint}</div>}
-      {!uiHidden && !reactionTableOpen && !reactionResult && interactionPrompt && <div className="lab-interaction-prompt" role="status"><kbd>{interactionPrompt.type === "reaction-table" && window.matchMedia?.("(pointer: coarse)").matches ? "✋" : "E"}</kbd><span>{interactionPrompt.type === "reaction-table" && window.matchMedia?.("(pointer: coarse)").matches ? t("Aim here, then tap the hand button") : t(interactionPrompt.prompt)}</span></div>}
+      {!uiHidden && !reactionTableOpen && !reactionResult && interactionPrompt && <div className="lab-interaction-prompt" role="status"><kbd>{["reaction-table", "safety-gear"].includes(interactionPrompt.type) && window.matchMedia?.("(pointer: coarse)").matches ? "✋" : "E"}</kbd><span>{window.matchMedia?.("(pointer: coarse)").matches && interactionPrompt.type === "reaction-table" ? t("Aim here, then tap the hand button") : window.matchMedia?.("(pointer: coarse)").matches && interactionPrompt.type === "safety-gear" ? (language === "hi" ? "गियर लेने के लिए हाथ बटन दबाएँ" : "Tap the hand button to take it") : t(interactionPrompt.prompt)}</span></div>}
       <Inventory chemicals={inventory} activeId={activeId} onSelect={setActiveId}
         onRemove={removeChemical} onClear={clearLab} tableOpen={nearTable} />
     </>}
@@ -777,7 +1032,7 @@ export default function App() {
       onCollectChemical={addChemical} onToggle={toggleBenchChemical} onMix={mixAtTable} onLoadRecipe={loadRecipe}
       onClose={() => setReactionTableOpen(false)}
       sampleMass={mass} onSampleMassChange={(amount) => { setMass(amount); setInventory((current) => current.map((item) => ({ ...item, mass: amount }))); }}
-      reactions={stationReactions} lockedClassLevel={hasBroadClassAccess(profile) ? null : (profile?.classLevel ?? null)} studyTrack={profile?.studyTrack ?? "ncert"} /></div>}
+      reactions={stationReactions} safetyGearReady={safetyGear.coat && safetyGear.gloves && safetyGear.goggles} lockedClassLevel={hasBroadClassAccess(profile) ? null : (profile?.classLevel ?? null)} studyTrack={profile?.studyTrack ?? "ncert"} /></div>}
     {studyRoomOpen && <Suspense fallback={<div className="study-notes-loading" role="status">{t("Loading chapter notes…")}</div>}>
       <StudyRoomPanel initialClassLevel={isExamProfile(profile) ? 11 : (profile?.classLevel ?? 9)} track={profile?.studyTrack ?? "ncert"} onClose={() => setStudyRoomOpen(false)} />
     </Suspense>}
@@ -848,5 +1103,9 @@ export default function App() {
         onClose={() => setShowcaseOpen(false)}
       />
     )}
+    {!uiHidden && enteredLab && <div className={"safety-gear-status" + (safetyGear.coat && safetyGear.gloves && safetyGear.goggles ? " all-ready" : "")} aria-label={language === "hi" ? "पहना हुआ सुरक्षा उपकरण" : "Worn safety equipment"}>
+      <span>{language === "hi" ? "PPE" : "SAFETY GEAR"}</span>
+      <b className={safetyGear.coat ? "on" : ""}>🥼</b><b className={safetyGear.gloves ? "on" : ""}>🧤</b><b className={safetyGear.goggles ? "on" : ""}>🥽</b>
+    </div>}
   </>;
 }

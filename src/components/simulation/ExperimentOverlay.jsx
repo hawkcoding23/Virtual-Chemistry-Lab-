@@ -135,6 +135,7 @@ function ExperimentOverlay({
 
   return (
     <div className={`experiment-hud-overlay${explanationOpen ? " has-explanation" : ""}${isPlaying && !isComplete ? " is-playing" : ""}`} role="complementary" aria-label={translate(language, "Virtual experiment workstation")}>
+      <p className="reaction-home-safety-note reaction-home-safety-floating">⚠ {language === "hi" ? "केवल सीखने के लिए · घर पर ये प्रयोग न करें।" : "For learning only · Do not try these experiments at home."}</p>
       {/* 1. TOP HEADER BAR */}
       <header className="experiment-hud-topbar">
         <div className="hud-title-cluster">

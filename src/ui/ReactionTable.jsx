@@ -4,7 +4,7 @@ import { useLanguage } from "../i18n";
 const reactantIds = (reaction) => (reaction.reactants ?? []).map((item) =>
   (typeof item === "string" ? item : item.chemicalId)?.toLowerCase()).filter(Boolean);
 
-export default function ReactionTable({ chemicals, allChemicals, selected, onCollectChemical, onToggle, onMix, onLoadRecipe, onClose, reactions, sampleMass = 5, onSampleMassChange, lockedClassLevel = null, studyTrack = "ncert" }) {
+export default function ReactionTable({ chemicals, allChemicals, selected, onCollectChemical, onToggle, onMix, onLoadRecipe, onClose, reactions, sampleMass = 5, onSampleMassChange, safetyGearReady = false, lockedClassLevel = null, studyTrack = "ncert" }) {
   const { t } = useLanguage();
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [reactionClass, setReactionClass] = useState(lockedClassLevel == null ? "all" : String(lockedClassLevel));
@@ -29,6 +29,7 @@ export default function ReactionTable({ chemicals, allChemicals, selected, onCol
   const stationHeading = "Central reaction bench";
   const stationDescription = "One large workstation with the apparatus needed for each supported reaction type.";
   return <section className="table-panel" aria-label={t("Reaction table")}>
+    <p className="reaction-home-safety-note">⚠ {t("For learning only · Do not try these experiments at home.")}</p>
     <div className="table-head"><div><span className="eyebrow">{t("WORKSTATION")}</span><h2>{t(stationHeading)}</h2>
       <p>{t(stationDescription)}</p></div>
       <button type="button" className="workstation-close" onClick={onClose} aria-label={t("Close workstation")} title={t("Close workstation")}>×</button>
@@ -39,6 +40,9 @@ export default function ReactionTable({ chemicals, allChemicals, selected, onCol
       <div>{[5, 10, 20].map((amount) => <button type="button" key={amount} className={sampleMass === amount ? "chosen" : ""}
         aria-pressed={sampleMass === amount} onClick={() => onSampleMassChange?.(amount)}>{amount} g</button>)}</div>
     </div>
+    <p className={"reaction-safety-reminder" + (safetyGearReady ? " ready" : "")}>{safetyGearReady
+      ? (t("Safety gear is on. Work carefully and follow the experiment instructions."))
+      : (t("Collect and wear the lab coat, gloves, and goggles from the entrance stand before running a reaction."))}</p>
     <div className="bench-slots">
       {[0, 1, 2, 3].map((index) => {
         const chemical = chemicals.find((item) => item.id === selected[index]);

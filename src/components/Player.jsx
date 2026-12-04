@@ -30,6 +30,7 @@ export default function Player({
   onInteractQuiz,
   onInteractChemicalDoor,
   onInteractQuizDoor,
+  onCollectSafetyGear,
   onInteractPoster,
   onInteractionPrompt,
   chemicalDoorOpen = false,
@@ -108,6 +109,8 @@ export default function Player({
         onInteractQuizDoor?.();
         soundManager.playGateSound(!quizDoorOpen);
       }
+    } else if (!seated.current && target?.type === "safety-gear") {
+      onCollectSafetyGear?.(target.itemId);
     } else if (!seated.current && (target?.type === "poster" || target?.type === "doubt-corner")) {
       onInteractPoster?.(target);
       controls.current?.unlock?.();
@@ -146,7 +149,7 @@ export default function Player({
       }
     }
   }, [camera, onInteractChemicalDoor, onInteractQuizDoor, onInteractPoster, onInteractQuiz,
-    onOpenChemicalSearch, onOpenReactionTable, onSitQuizSeat, chemicalDoorOpen, quizDoorOpen]);
+    onOpenChemicalSearch, onOpenReactionTable, onSitQuizSeat, onCollectSafetyGear, chemicalDoorOpen, quizDoorOpen]);
 
   useEffect(() => {
     if (standRequest > 0) standFromQuizSeat();
@@ -170,12 +173,11 @@ export default function Player({
       return hit ? targets.find(({ object }) => object === hit.object)?.payload ?? null : null;
     };
     const toggleMouseLook = (event) => {
-      if (event.pointerType === "touch") return;
-      if (event.button !== 2) return;
+      if (event.pointerType !== "mouse" || event.button !== 2) return;
       event.preventDefault();
       if (!movementEnabled.current || controlsSuspended.current || seated.current) return;
       const clickedTarget = targetAtPointer(event);
-      if (clickedTarget?.type === "reaction-table") {
+      if (clickedTarget?.type === "reaction-table" || clickedTarget?.type === "safety-gear") {
         interact(clickedTarget);
         return;
       }
@@ -525,6 +527,7 @@ export default function Player({
       const isOpen = targetData?.type === "gate" && (targetData.id === "chemical" ? chemicalDoorOpen : quizDoorOpen);
       const prompt = targetData?.type === "gate"
         ? `E · ${isOpen ? "Close" : "Open"} ${targetData.label}`
+        : targetData?.type === "safety-gear" ? `E · Pick up ${targetData.label}`
         : targetData?.type === "poster" ? `E · Read ${targetData.title}`
           : targetData?.type === "doubt-corner" ? "E · Open Doubt Corner"
             : targetData?.type === "reaction-table" ? "E · Open reaction bench" : "";

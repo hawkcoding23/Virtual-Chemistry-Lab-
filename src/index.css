@@ -1,2 +1,9 @@
 html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
 body { background: #e5edf0; color: #253d3d; } canvas { display: block; }
+@media (hover:hover) and (pointer:fine) {
+  button:not(:disabled), a, summary, [role="button"] { transition-property:transform,filter,box-shadow,border-color,background-color,color; transition-duration:.18s; transition-timing-function:cubic-bezier(.2,.75,.25,1); }
+  button:not(:disabled):hover, a:hover, summary:hover, [role="button"]:hover { filter:brightness(1.06); }
+  button:not(:disabled):active, a:active, [role="button"]:active { transform:scale(.975); }
+  .cinema-feature-card, .cinema-experiment-card, .cinema-nav nav>a { will-change:transform; }
+}
+@media (hover:none),(pointer:coarse) { button, a, summary, [role="button"] { -webkit-tap-highlight-color:transparent; } }

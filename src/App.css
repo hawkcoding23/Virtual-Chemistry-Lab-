@@ -2321,3 +2321,12 @@ canvas { touch-action: none; }
 }
 
 
+.reaction-home-safety-note { position:relative; z-index:2; width:fit-content; max-width:100%; margin:0 0 10px auto; padding:6px 10px; border:1px solid #d6a94b88; border-radius:999px; color:#fff0c4; background:#34291ee8; font:700 10px/1.35 Arial,sans-serif; text-align:center; }
+.reaction-home-safety-floating { position:fixed; z-index:1200; top:74px; left:50%; margin:0; transform:translateX(-50%); box-shadow:0 6px 20px #0005; }
+.safety-gear-status { position:fixed; z-index:26; top:72px; left:18px; display:flex; align-items:center; gap:7px; padding:7px 10px; border:1px solid #bca88b99; border-radius:999px; color:#5e5546; background:#f8f3e8e8; box-shadow:0 5px 16px #172b2820; font:700 10px Arial,sans-serif; pointer-events:none; }
+.safety-gear-status>span { margin-right:2px; color:#75644d; font-size:8px; letter-spacing:.1em; }
+.safety-gear-status>b { filter:grayscale(1); opacity:.35; font-size:15px; }
+.safety-gear-status>b.on { filter:none; opacity:1; }
+.safety-gear-status.all-ready { border-color:#6aa58a; color:#356b54; }
+.reaction-safety-reminder { margin:10px 0; padding:8px 10px; border:1px solid #c7a15d77; border-radius:8px; color:#f8dfae; background:#8b672633; font-size:11px; line-height:1.4; }
+.reaction-safety-reminder.ready { border-color:#71c9a577; color:#a5efd0; background:#26966c22; }

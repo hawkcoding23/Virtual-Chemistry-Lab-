@@ -1,6 +1,6 @@
-import { memo, useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
-import { Text } from "@react-three/drei";
+import { memo, useMemo, useRef, useState, useCallback, useEffect } from "react";
+import { createPortal, useFrame, useThree } from "@react-three/fiber";
+import { Text, Html } from "@react-three/drei";
 import Player from "./Player";
 import Cabinet from "./Cabinet";
 import CeilingLight from "./CeilingLight";
@@ -15,6 +15,9 @@ import { QUIZ_SEATS } from "../data/quizRoomLayout";
 import { NCERT_REACTIONS } from "../data/ncertChemicals";
 import { translate } from "../i18n";
 import { LAB_STATIONS } from "../data/labStations";
+import { getApparatusModel, getApparatusColor } from "./cinematic/EquipmentRoom";
+import { getAlmirahForChemical } from "../data/storageConfig";
+import * as THREE from "three";
 
 
 const COLORS = {
@@ -28,6 +31,77 @@ const COLORS = {
   Oxides: "#f97316",
   Default: "#10b981",
 };
+
+function SafetyGearStand({ gear = {}, onCollect }) {
+  const itemSurface = (id, x, y, width, height) => <InteractionSurface
+    key={"gear-hit-" + id} width={width} height={height} position={[x, y, 0.63]}
+    payload={{ type: "safety-gear", itemId: id, label: id === "coat" ? "Lab coat" : id === "gloves" ? "Gloves" : "Safety goggles" }}
+    onClick={(event) => { event.stopPropagation(); onCollect?.(id); }}
+  />;
+  return <group position={[1.7, 0, 4.8]}>
+    <mesh position={[0, 0.08, 0]}><boxGeometry args={[1.6, 0.12, 0.62]} /><meshStandardMaterial color="#75543b" roughness={0.72} /></mesh>
+    <mesh position={[0, 0.94, -0.12]}><cylinderGeometry args={[0.045, 0.06, 1.72, 10]} /><meshStandardMaterial color="#786e5d" metalness={0.55} roughness={0.42} /></mesh>
+    <mesh position={[0, 1.83, -0.12]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.035, 0.035, 2.4, 10]} /><meshStandardMaterial color="#8b806c" metalness={0.58} roughness={0.4} /></mesh>
+    {[-1.02, 1.02].map((x) => <mesh key={x} position={[x, 1.74, -0.12]}><cylinderGeometry args={[0.025, 0.025, 0.24, 8]} /><meshStandardMaterial color="#8b806c" metalness={0.55} /></mesh>)}
+    <mesh position={[0, 0.17, 0]}><cylinderGeometry args={[0.055, 0.055, 0.12, 12]} /><meshStandardMaterial color="#8b806c" metalness={0.55} /></mesh>
+    <Text position={[0, 2.18, 0.03]} fontSize={0.18} color="#345b4e" anchorX="center" anchorY="middle" outlineWidth={0.012} outlineColor="#fff8e9">SAFETY GEAR</Text>
+    <Text position={[0, 1.99, 0.03]} fontSize={0.085} color="#604b36" anchorX="center" anchorY="middle">TAKE BEFORE HANDLING CHEMICALS</Text>
+    {!gear.coat ? <group>
+      <mesh position={[-0.72, 1.35, 0.32]}><boxGeometry args={[0.52, 0.66, 0.09]} /><meshStandardMaterial color="#f6f4e9" roughness={0.82} /></mesh>
+      <mesh position={[-0.72, 1.72, 0.32]}><boxGeometry args={[0.3, 0.08, 0.09]} /><meshStandardMaterial color="#e8e2d4" /></mesh>
+      <mesh position={[-1.03, 1.39, 0.32]} rotation={[0, 0, -0.28]}><boxGeometry args={[0.15, 0.52, 0.09]} /><meshStandardMaterial color="#f6f4e9" roughness={0.82} /></mesh>
+      <mesh position={[-0.41, 1.39, 0.32]} rotation={[0, 0, 0.28]}><boxGeometry args={[0.15, 0.52, 0.09]} /><meshStandardMaterial color="#f6f4e9" roughness={0.82} /></mesh>
+      <mesh position={[-0.72, 1.78, 0.29]}><cylinderGeometry args={[0.13, 0.13, 0.045, 8]} /><meshStandardMaterial color="#9a7955" /></mesh>
+      {itemSurface("coat", -0.72, 1.39, 0.82, 1.0)}
+    </group> : <Text position={[-0.72, 1.31, 0.42]} fontSize={0.1} color="#3d816c" anchorX="center">WORN ✓</Text>}
+    {!gear.goggles ? <group>
+      <mesh position={[0.02, 1.55, 0.41]}><torusGeometry args={[0.16, 0.035, 8, 24]} /><meshStandardMaterial color="#594c3b" roughness={0.35} /></mesh>
+      <mesh position={[0.38, 1.55, 0.41]}><torusGeometry args={[0.16, 0.035, 8, 24]} /><meshStandardMaterial color="#594c3b" roughness={0.35} /></mesh>
+      <mesh position={[0.2, 1.55, 0.41]}><boxGeometry args={[0.12, 0.035, 0.035]} /><meshStandardMaterial color="#594c3b" /></mesh>
+      <mesh position={[0.02, 1.55, 0.39]}><circleGeometry args={[0.12, 20]} /><meshPhysicalMaterial color="#9bd4d8" transparent opacity={0.45} roughness={0.12} /></mesh>
+      <mesh position={[0.38, 1.55, 0.39]}><circleGeometry args={[0.12, 20]} /><meshPhysicalMaterial color="#9bd4d8" transparent opacity={0.45} roughness={0.12} /></mesh>
+      <mesh position={[0.2, 1.78, -0.12]}><torusGeometry args={[0.15, 0.018, 6, 24]} /><meshStandardMaterial color="#81715a" /></mesh>
+      {itemSurface("goggles", 0.2, 1.55, 0.62, 0.48)}
+    </group> : <Text position={[0.2, 1.24, 0.42]} fontSize={0.1} color="#3d816c" anchorX="center">WORN ✓</Text>}
+    {!gear.gloves ? <group>
+      {[0.72, 1.0].map((x, i) => <group key={x} position={[x, 1.34, 0.35]} rotation={[0, 0, i ? 0.12 : -0.12]}>
+        <mesh><boxGeometry args={[0.18, 0.25, 0.09]} /><meshStandardMaterial color="#5ab7aa" roughness={0.75} /></mesh>
+        {[0.105, 0.035, -0.035, -0.105].map((offset) => <mesh key={offset} position={[offset, 0.17, 0]}><capsuleGeometry args={[0.022, 0.12, 3, 6]} /><meshStandardMaterial color="#65c7b8" roughness={0.75} /></mesh>)}
+        <mesh position={[-0.14, -0.02, 0]} rotation={[0, 0, -0.6]}><capsuleGeometry args={[0.025, 0.1, 3, 6]} /><meshStandardMaterial color="#65c7b8" roughness={0.75} /></mesh>
+      </group>)}
+      {itemSurface("gloves", 0.86, 1.37, 0.62, 0.56)}
+    </group> : <Text position={[0.86, 1.02, 0.42]} fontSize={0.1} color="#3d816c" anchorX="center">WORN ✓</Text>}
+  </group>;
+}
+
+function GlovedPickupHand({ enabled }) {
+  const hand = useRef();
+  const elapsed = useRef(1);
+  const { camera } = useThree();
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const pickup = (event) => {
+      if (event.detail?.action === "pickup") elapsed.current = 0;
+    };
+    window.addEventListener("chemistry-character-action", pickup);
+    return () => window.removeEventListener("chemistry-character-action", pickup);
+  }, [enabled]);
+  useFrame((_, delta) => {
+    if (!enabled || !hand.current) return;
+    if (elapsed.current < 1) elapsed.current = Math.min(1, elapsed.current + delta / 0.78);
+    const reach = Math.sin(elapsed.current * Math.PI);
+    hand.current.visible = elapsed.current < 1;
+    hand.current.position.set(0.62 - reach * 0.43, -0.48 + reach * 0.28, -0.95 + reach * 0.12);
+    hand.current.rotation.set(0.2, -0.22 + reach * 0.25, -0.24 + reach * 0.42);
+  });
+  if (!enabled) return null;
+  return createPortal(<group ref={hand} visible={false} scale={0.72}>
+    <mesh position={[0, -0.1, 0]} rotation={[0.08, 0, 0.28]}><capsuleGeometry args={[0.11, 0.46, 5, 10]} /><meshStandardMaterial color="#3a8291" roughness={0.78} /></mesh>
+    <mesh position={[0, 0.13, -0.02]} rotation={[0.08, 0, 0.15]}><boxGeometry args={[0.3, 0.31, 0.14]} /><meshStandardMaterial color="#63c7b8" roughness={0.7} /></mesh>
+    {[-0.12, -0.04, 0.04, 0.12].map((x) => <mesh key={x} position={[x, 0.34, -0.035]} rotation={[0, 0, x * -0.9]}><capsuleGeometry args={[0.037, 0.2, 4, 8]} /><meshStandardMaterial color="#72d7c8" roughness={0.7} /></mesh>)}
+    <mesh position={[-0.2, 0.12, -0.02]} rotation={[0, 0, -0.75]}><capsuleGeometry args={[0.04, 0.18, 4, 8]} /><meshStandardMaterial color="#72d7c8" roughness={0.7} /></mesh>
+  </group>, camera);
+}
 const reactionChemicalIds = (reaction) => [...(reaction.reactants ?? []), ...(reaction.products ?? [])]
   .map((item) => (typeof item === "string" ? item : item?.chemicalId)?.toLowerCase()).filter(Boolean);
 function QuizClassroom({ language, onTheorySelect }) {
@@ -365,6 +439,8 @@ function LabScene({
     chemicals = {},
     allChemicals = {},
     onSelectChemical,
+    safetyGear = { coat: false, gloves: false, goggles: false },
+    onCollectSafetyGear,
     activeId,
     compatibleIds,
     onNearTable,
@@ -392,6 +468,14 @@ function LabScene({
     simulationState = null,
     controlsEnabled = true,
     selectedClass = null,
+    // Preparation mode props
+    preparationMode = false,
+    workstationItems = [],
+    onPlaceOnWorkstation,
+    onRemoveFromWorkstation,
+    onValidateSetup,
+    validationResult = null,
+    collectedItems = [],
 }) {
   const cabinetGroups = useMemo(() => {
     const selectedClassNumber = Number(selectedClass);
@@ -465,6 +549,9 @@ function LabScene({
     // Chemical room central dispensing island
     { x: -30.05, z: 0, halfX: 1.7, halfZ: 1.0 },
 
+    // Safety-clothing rail beside the main-lab entrance.
+    { x: 1.7, z: 4.8, halfX: 0.92, halfZ: 0.42 },
+
     // Main lab fixtures
     { x: -3, z: 3, halfX: 0.36, halfZ: 0.36 },
     { x: 3, z: 3, halfX: 0.36, halfZ: 0.36 },
@@ -499,6 +586,7 @@ function LabScene({
     <QuizRoomDoor language={language} open={quizDoorOpen} /><QuizClassroom language={language} onTheorySelect={onTheorySelect} />
     <ChemicalRoomDoor language={language} open={chemicalDoorOpen} /><ChemicalRoomInterior language={language} />
     <MainLabBackWall language={language} onElementSelect={onElementSelect} />
+    <SafetyGearStand gear={safetyGear} onCollect={onCollectSafetyGear} />
     {cabinetGroups.map((cabinet, index) => (
       cabinetPositions[index] && <Cabinet
         key={cabinet.title}
@@ -514,6 +602,19 @@ function LabScene({
       />
     ))}
     <LabBench position={[0,0,0]} stationType="universal" />
+    {/* Workstation Arrangement Grid (Preparation Mode) */}
+    {preparationMode && (
+      <WorkstationArrangement
+        workstationItems={workstationItems}
+        collectedItems={collectedItems}
+        onPlaceItem={onPlaceOnWorkstation}
+        onRemoveItem={onRemoveFromWorkstation}
+        onValidate={onValidateSetup}
+        validationResult={validationResult}
+        language={language}
+        graphicsQuality={graphicsQuality}
+      />
+    )}
     {reactionResult && (
       <ExperimentRenderer
         key={reactionResult.runId}
@@ -526,8 +627,235 @@ function LabScene({
       />
     )}
     <Stool position={[-3,0,3]} /><Stool position={[3,0,3]} /><Skeleton position={[0,0,-4]} rotation={[0,0.78,0]} />
-    <LabFixtures language={language} onTheorySelect={onTheorySelect} /><Door language={language} /><Player enabled={controlsEnabled} movementLocked={movementLocked} onNearTable={onNearTable} onNearQuizSeat={onNearQuizSeat} onSitQuizSeat={onSitQuizSeat} onInteractQuiz={onInteractQuiz} onInteractChemicalDoor={onInteractChemicalDoor} onInteractQuizDoor={onInteractQuizDoor} onOpenChemicalSearch={onOpenChemicalSearch} onOpenReactionTable={onOpenReactionTable} onLeaveChemicalBench={onLeaveChemicalBench} onInteractionPrompt={onInteractionPrompt} onInteractPoster={onInteractPoster} chemicalDoorOpen={chemicalDoorOpen} quizDoorOpen={quizDoorOpen} mouseSensitivity={mouseSensitivity} mobileMoveRef={mobileMoveRef} standRequest={standRequest} seatedInQuizRoom={quizSeated} obstacles={obstacles} reactionRunId={reactionResult?.runId ?? null} reactionStationPosition={reactionResult?.stationPosition ?? null} reactionFocus={Boolean(reactionResult && (reactionResult.id === "magnesium_oxygen" || /mg\s*\+\s*o[₂2]/i.test(reactionResult.equation || "")))} />
+    <LabFixtures language={language} onTheorySelect={onTheorySelect} /><Door language={language} /><Player enabled={controlsEnabled} movementLocked={movementLocked} onNearTable={onNearTable} onNearQuizSeat={onNearQuizSeat} onSitQuizSeat={onSitQuizSeat} onInteractQuiz={onInteractQuiz} onInteractChemicalDoor={onInteractChemicalDoor} onInteractQuizDoor={onInteractQuizDoor} onCollectSafetyGear={onCollectSafetyGear} onOpenChemicalSearch={onOpenChemicalSearch} onOpenReactionTable={onOpenReactionTable} onLeaveChemicalBench={onLeaveChemicalBench} onInteractionPrompt={onInteractionPrompt} onInteractPoster={onInteractPoster} chemicalDoorOpen={chemicalDoorOpen} quizDoorOpen={quizDoorOpen} mouseSensitivity={mouseSensitivity} mobileMoveRef={mobileMoveRef} standRequest={standRequest} seatedInQuizRoom={quizSeated} obstacles={obstacles} reactionRunId={reactionResult?.runId ?? null} reactionStationPosition={reactionResult?.stationPosition ?? null} reactionFocus={Boolean(reactionResult && (reactionResult.id === "magnesium_oxygen" || /mg\s*\+\s*o[₂2]/i.test(reactionResult.equation || "")))} />
+    <GlovedPickupHand enabled={safetyGear.gloves} />
   </>;
+}
+
+// ============================================================================
+// WORKSTATION ARRANGEMENT COMPONENT - Snap-to-grid system for experiment setup
+// ============================================================================
+
+const GRID_SIZE = 0.3; // 30cm grid
+const GRID_WIDTH = 10; // 3 meters wide
+const GRID_DEPTH = 8;  // 2.4 meters deep
+const BENCH_HEIGHT = 1.23; // Bench top height
+
+function WorkstationArrangement({
+  workstationItems = [],
+  collectedItems = [],
+  onPlaceItem,
+  onRemoveItem,
+  onValidate,
+  validationResult = null,
+}) {
+  const [hoveredGridPos, setHoveredGridPos] = useState(null);
+  const [selectedItem, setSelectedItem] = useState(null);
+  const [placementMode, setPlacementMode] = useState(null); // null, 'chemical', 'apparatus'
+  const [showValidation, setShowValidation] = useState(false);
+  const raycasterRef = useRef(new THREE.Raycaster());
+  const mouseRef = useRef(new THREE.Vector2());
+
+  // Snap position to grid
+  const snapToGrid = (position) => {
+    return [
+      Math.round(position[0] / GRID_SIZE) * GRID_SIZE,
+      BENCH_HEIGHT + 0.05,
+      Math.round(position[2] / GRID_SIZE) * GRID_SIZE,
+    ];
+  };
+
+  // Check if grid position is occupied
+  const isPositionOccupied = (x, z, excludeId = null) => {
+    return workstationItems.some(item => {
+      if (excludeId && item.id === excludeId) return false;
+      const itemX = Math.round(item.position[0] / GRID_SIZE) * GRID_SIZE;
+      const itemZ = Math.round(item.position[2] / GRID_SIZE) * GRID_SIZE;
+      return itemX === x && itemZ === z;
+    });
+  };
+
+  // Get item model for rendering
+  const getItemModel = (item) => {
+    if (item.type === 'chemical') {
+      const color = item.color || '#4a90d9';
+      const bottleShape = Math.random() > 0.5 ? 'round' : 'square';
+      return {
+        geometry: bottleShape === 'round'
+          ? <cylinderGeometry args={[0.06, 0.045, 0.7, 12]} />
+          : <boxGeometry args={[0.09, 0.7, 0.09]} />,
+        color,
+        transmission: 0.9,
+        thickness: 0.1,
+        roughness: 0.1,
+        metalness: 0.1,
+      };
+    } else {
+      // apparatus
+      const model = getApparatusModel(item.id);
+      return {
+        geometry: model.geometry,
+        color: getApparatusColor(item.id),
+        roughness: model.roughness ?? 0.3,
+        metalness: model.metalness ?? 0.1,
+        transmission: model.transmission ?? 0,
+        thickness: model.thickness ?? 0,
+      };
+    }
+  };
+
+  // Handle mouse move for grid hover
+  const handleMouseMove = useCallback((event) => {
+    const canvas = event.target;
+    const rect = canvas.getBoundingClientRect();
+    mouseRef.current.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    mouseRef.current.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  }, []);
+
+  useEffect(() => {
+    const canvas = document.querySelector('canvas');
+    if (canvas) {
+      canvas.addEventListener('mousemove', handleMouseMove);
+      return () => canvas.removeEventListener('mousemove', handleMouseMove);
+    }
+  }, [handleMouseMove]);
+
+  // Raycast to grid plane
+  useFrame(({ camera }) => {
+    if (!camera || !placementMode) return;
+    raycasterRef.current.setFromCamera(mouseRef.current, camera);
+
+    // Intersect with invisible grid plane
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BENCH_HEIGHT);
+    const intersectPoint = new THREE.Vector3();
+    raycasterRef.current.ray.intersectPlane(plane, intersectPoint);
+
+    if (intersectPoint) {
+      const snapped = snapToGrid([intersectPoint.x, intersectPoint.y, intersectPoint.z]);
+      const gridX = snapped[0];
+      const gridZ = snapped[2];
+
+      // Check bounds
+      const halfWidth = (GRID_WIDTH * GRID_SIZE) / 2;
+      const halfDepth = (GRID_DEPTH * GRID_SIZE) / 2;
+
+      if (Math.abs(gridX) <= halfWidth && Math.abs(gridZ) <= halfDepth) {
+        setHoveredGridPos({ x: gridX, z: gridZ, occupied: isPositionOccupied(gridX, gridZ) });
+      } else {
+        setHoveredGridPos(null);
+      }
+    }
+  });
+
+  const handleGridClick = () => {
+    if (!placementMode || !hoveredGridPos || hoveredGridPos.occupied) return;
+    if (!selectedItem) return;
+
+    const position = [hoveredGridPos.x, BENCH_HEIGHT + 0.05, hoveredGridPos.z];
+    onPlaceItem?.(selectedItem, position, 0);
+    setPlacementMode(null);
+    setSelectedItem(null);
+    setHoveredGridPos(null);
+  };
+
+  const handleItemClick = (item) => {
+    if (placementMode) {
+      setSelectedItem(item);
+      setPlacementMode(item.type);
+    } else {
+      setSelectedItem(item);
+      setPlacementMode(item.type);
+    }
+  };
+
+  const handleValidateClick = () => {
+    const result = onValidate?.();
+    setShowValidation(true);
+    return result;
+  };
+
+  const placedIds = new Set(workstationItems.map(w => `${w.type}-${w.id}`));
+  const availableChemicals = collectedItems
+    .filter(i => i.type === 'chemical' && !placedIds.has(`chemical-${i.id}`));
+  const availableApparatus = collectedItems
+    .filter(i => i.type === 'apparatus' && !placedIds.has(`apparatus-${i.id}`));
+
+  return (
+    <group name="workstation-arrangement">
+      <mesh
+        name="grid-plane"
+        position={[0, BENCH_HEIGHT, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        onClick={handleGridClick}
+      >
+        <planeGeometry args={[GRID_WIDTH * GRID_SIZE, GRID_DEPTH * GRID_SIZE]} />
+        <meshBasicMaterial transparent opacity={0} />
+      </mesh>
+
+      {/* Grid visual */}
+      <group name="grid-visual">
+        {Array.from({ length: GRID_WIDTH + 1 }).map((_, i) => (
+          <mesh key={`grid-x-${i}`} position={[(i - GRID_WIDTH / 2) * GRID_SIZE, BENCH_HEIGHT + 0.01, 0]}>
+            <boxGeometry args={[0.005, 0.01, GRID_DEPTH * GRID_SIZE]} />
+            <meshBasicMaterial color={hoveredGridPos && hoveredGridPos.x === (i - GRID_WIDTH / 2) * GRID_SIZE ? '#ffff00' : '#67e5db'} transparent opacity={0.3} depthWrite={false} />
+          </mesh>
+        ))}
+        {Array.from({ length: GRID_DEPTH + 1 }).map((_, i) => (
+          <mesh key={`grid-z-${i}`} position={[0, BENCH_HEIGHT + 0.01, (i - GRID_DEPTH / 2) * GRID_SIZE]}>
+            <boxGeometry args={[GRID_WIDTH * GRID_SIZE, 0.01, 0.005]} />
+            <meshBasicMaterial color={hoveredGridPos && hoveredGridPos.z === (i - GRID_DEPTH / 2) * GRID_SIZE ? '#ffff00' : '#67e5db'} transparent opacity={0.3} depthWrite={false} />
+          </mesh>
+        ))}
+
+        {hoveredGridPos && placementMode && selectedItem && !hoveredGridPos.occupied && (
+          <group position={[hoveredGridPos.x, BENCH_HEIGHT + 0.05, hoveredGridPos.z]}>
+            <mesh>
+              {getItemModel(selectedItem).geometry}
+              <meshStandardMaterial
+                color={getItemModel(selectedItem).color}
+                transparent opacity={0.5}
+              />
+            </mesh>
+          </group>
+        )}
+      </group>
+
+      {/* Placed items */}
+      {workstationItems.map((item, index) => {
+        const model = getItemModel(item);
+        return (
+          <group key={`${item.type}-${item.id}-${index}`} position={item.position} rotation={[0, item.rotation || 0, 0]}>
+            <mesh>
+              {model.geometry}
+              <meshStandardMaterial color={model.color} />
+            </mesh>
+          </group>
+        );
+      })}
+
+      {/* Inventory panel */}
+      <Html position={[-6, 1.5, -1.5]} zIndexRange={[100, 101]}>
+        <div style={{ background: 'rgba(15, 15, 26, 0.95)', border: '1px solid #67e5db', padding: '16px', color: '#eaf7f8' }}>
+          <h4 style={{ margin: 0, color: '#67e5db' }}>🎒 Ready to Place</h4>
+          {availableChemicals.map((item) => (
+            <button key={item.id} onClick={() => handleItemClick(item)} style={{ display: 'block', width: '100%', margin: '4px 0', cursor: 'pointer' }}>
+              🧪 {item.name || item.id}
+            </button>
+          ))}
+          {availableApparatus.map((item) => (
+            <button key={item.id} onClick={() => handleItemClick(item)} style={{ display: 'block', width: '100%', margin: '4px 0', cursor: 'pointer' }}>
+              🔧 {item.name || item.id}
+            </button>
+          ))}
+          {workstationItems.length > 0 && (
+            <button onClick={handleValidateClick} style={{ marginTop: '12px', width: '100%', cursor: 'pointer' }}>
+              ✓ Validate Setup
+            </button>
+          )}
+        </div>
+      </Html>
+    </group>
+  );
 }
 
 export default memo(LabScene);
