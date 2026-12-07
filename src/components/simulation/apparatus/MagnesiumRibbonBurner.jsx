@@ -25,11 +25,11 @@ function MagnesiumRibbonBurner({ actionProgress = 0, reactionProgress = 0, activ
   const ribbonColor = new THREE.Color("#c8d3d8").lerp(new THREE.Color("#f7f2dc"), burn);
   const powder = Array.from({ length: 18 }, (_, index) => {
     const angle = index * 2.399;
-    const radius = 0.025 + (index % 5) * 0.018;
+    const radius = 0.02 + (index % 5) * 0.017;
     const fall = THREE.MathUtils.clamp(ashProgress * 1.35 - (index % 6) * 0.055, 0, 1);
-    return { x: 0.44 + Math.cos(angle) * radius, z: 0.2 + Math.sin(angle) * radius,
-      y: THREE.MathUtils.lerp(0.45 + (index % 4) * 0.055, 0.055 + (index % 4) * 0.003, fall),
-      scale: 0.025 + (index % 3) * 0.012, opacity: ashProgress > 0.98 ? 1 : fall };
+    return { x: THREE.MathUtils.lerp(0.015, 0.34 + Math.cos(angle) * radius, fall), z: THREE.MathUtils.lerp(0.12, 0.2 + Math.sin(angle) * radius, fall),
+      y: THREE.MathUtils.lerp(0.65 + (index % 4) * 0.045, 0.125 + (index % 4) * 0.004, fall),
+      scale: 0.024 + (index % 3) * 0.01, opacity: ashProgress > 0.98 ? 1 : fall };
   });
 
   return <group>
@@ -74,14 +74,14 @@ function MagnesiumRibbonBurner({ actionProgress = 0, reactionProgress = 0, activ
       <pointLight position={[0, 0.23, 0.05]} color="#fff1bd" intensity={flash ? 3.2 : 1.6} distance={2.3} decay={2} />
     </group>}
     {flash && <pointLight position={[0, 0.95, 0.16]} color="#fff7dc" intensity={2.2} distance={2.1} decay={2} />}
-    <group position={[0.44, 0.08, 0.24]}>
+    <group position={[0.34, 0.08, 0.2]}>
       <mesh castShadow receiveShadow position={[0, 0.015, 0]}>
-        <cylinderGeometry args={[0.16, 0.15, 0.035, 32]} /><meshStandardMaterial color="#e8e4d8" roughness={0.84} />
+        <cylinderGeometry args={[0.17, 0.145, 0.035, 32]} /><meshStandardMaterial color="#e8e4d8" roughness={0.84} />
       </mesh>
       <mesh position={[0, 0.043, 0]}>
-        <cylinderGeometry args={[0.135, 0.135, 0.018, 32]} /><meshStandardMaterial color="#f4f1e8" roughness={0.9} />
+        <cylinderGeometry args={[0.142, 0.142, 0.018, 32]} /><meshStandardMaterial color="#f4f1e8" roughness={0.9} />
       </mesh>
-      {powder.map((grain, index) => <mesh key={index} position={[grain.x - 0.44, grain.y - 0.08, grain.z - 0.24]} scale={[1.4, 0.75, 1]}>
+      {powder.map((grain, index) => <mesh key={index} position={[grain.x - 0.34, grain.y - 0.08, grain.z - 0.2]} scale={[1.4, 0.75, 1]}>
         <icosahedronGeometry args={[grain.scale, 1]} /><meshStandardMaterial color="#fffdf5" roughness={1} transparent opacity={Math.max(0.03, grain.opacity)} />
       </mesh>)}
     </group>

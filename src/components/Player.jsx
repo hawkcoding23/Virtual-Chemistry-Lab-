@@ -116,6 +116,7 @@ export default function Player({
       controls.current?.unlock?.();
     } else if (!seated.current && target?.type === "reaction-table") {
       onOpenReactionTable?.();
+      controls.current?.unlock?.();
     } else if (seated.current) {
       onInteractQuiz?.();
     } else if (Math.hypot(camera.position.x + 30.05, camera.position.z) < 3.4) {
@@ -198,6 +199,7 @@ export default function Player({
     canvas.addEventListener("contextmenu", suppressContextMenu);
     const touchStart = (event) => {
       if (event.pointerType !== "touch" || !movementEnabled.current || controlsSuspended.current) return;
+      if (event.target !== canvas) return;
       lastTouchAt.current = performance.now();
       touchLook.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
     };
@@ -226,6 +228,12 @@ export default function Player({
         }
       }
     };
+    const goToBench = () => {
+      if (seated.current) standFromQuizSeat();
+      camera.position.set(0, 1.7, 3.0);
+      camera.rotation.set(0, 0, 0, "YXZ");
+      camera.updateMatrixWorld();
+    };
     canvas.addEventListener("pointerdown", touchStart);
     canvas.addEventListener("pointermove", touchMove);
     canvas.addEventListener("pointerup", touchEnd);
@@ -233,6 +241,7 @@ export default function Player({
     window.addEventListener("chemistry-lab-hand-interact", mobileAction);
     window.addEventListener("chemistry-lab-jump", mobileAction);
     window.addEventListener("chemistry-lab-move", onMobileMove);
+    window.addEventListener("chemistry-lab-go-to-bench", goToBench);
     return () => {
       canvas.removeEventListener("pointerdown", toggleMouseLook);
       canvas.removeEventListener("click", interactOnLeftClick);
@@ -244,8 +253,9 @@ export default function Player({
       window.removeEventListener("chemistry-lab-hand-interact", mobileAction);
       window.removeEventListener("chemistry-lab-jump", mobileAction);
       window.removeEventListener("chemistry-lab-move", onMobileMove);
+      window.removeEventListener("chemistry-lab-go-to-bench", goToBench);
     };
-  }, [camera, gl, interact, mouseSensitivity]);
+  }, [camera, gl, interact, mouseSensitivity, standFromQuizSeat]);
 
   useEffect(() => {
     if (enabled && !seatedInQuizRoom) return;
@@ -322,11 +332,13 @@ export default function Player({
   useEffect(() => {
     if (movementLocked) {
       keys.current = {};
+      mobileDirection.current = { x: 0, y: 0, sprinting: false };
+      if (mobileMoveRef?.current) mobileMoveRef.current = { x: 0, y: 0, sprinting: false };
       movementState.current.walking = false;
       movementState.current.sprinting = false;
       soundManager.updateMovementSound(false);
     }
-  }, [movementLocked]);
+  }, [movementLocked, mobileMoveRef]);
 
   // Move in close for the magnesium burn so the strip, flame, and powder tray
   // are readable. Restore the player's exact camera view when the result closes.
@@ -350,14 +362,17 @@ export default function Player({
       quaternion: camera.quaternion.clone(),
       fov: camera.fov,
     };
+    const isPortrait = typeof window !== "undefined" && window.innerWidth < window.innerHeight;
     if (reactionFocus) {
-      camera.position.set(stationX + 0.18, 2.18, stationZ + 1.95);
-      camera.lookAt(stationX + 0.08, 1.42, stationZ);
-      camera.fov = 40;
+      camera.position.set(stationX + 0.14, 2.12, stationZ + (isPortrait ? 2.45 : 1.95));
+      camera.lookAt(stationX + 0.08, 1.45, stationZ);
+      camera.fov = isPortrait ? 48 : 40;
       camera.updateProjectionMatrix();
     } else {
-      camera.position.set(stationX, 2.05, stationZ + 4.8);
-      camera.lookAt(stationX, 2.0, stationZ);
+      camera.position.set(stationX, 2.15, stationZ + (isPortrait ? 3.5 : 2.85));
+      camera.lookAt(stationX, 1.82, stationZ);
+      camera.fov = isPortrait ? 62 : 55;
+      camera.updateProjectionMatrix();
     }
     camera.updateMatrixWorld();
     framedReaction.current = reactionRunId;

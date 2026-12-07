@@ -22,10 +22,9 @@ import { saveUserProfile, signOutUser } from "./data/firebaseClient";
 import { localizeScienceHindi, useLanguage } from "./i18n";
 import ExperimentOverlay from "./components/simulation/ExperimentOverlay";
 import { useReactionSimulation } from "./components/simulation/useReactionSimulation";
-import { getReactionStation, classifyReactionCategory, buildExperimentConfig } from "./components/simulation/simulationEngine";
+import { getReactionStation } from "./components/simulation/simulationEngine";
 import { stationPosition } from "./data/labStations";
-import ReactionShowcaseModal from "./ui/ReactionShowcaseModal";
-import { useExperimentPreparation, PREPARATION_STEPS } from "./hooks/useExperimentPreparation";
+import { useExperimentPreparation } from "./hooks/useExperimentPreparation";
 import "./App.css";
 
 const StudyRoomPanel = lazy(() => import("./ui/StudyRoomPanel"));
@@ -192,9 +191,10 @@ export default function App() {
   const [benchSelection, setBenchSelection] = useState([]);
   const [reactionResult, setReactionResult] = useState(null);
   const [reactionTableOpen, setReactionTableOpen] = useState(false);
-  const [safetyGear, setSafetyGear] = useState({ coat: false, gloves: false, goggles: false });
+  const [safetyGear, setSafetyGear] = useState({ coat: "available", gloves: "available", goggles: "available" });
   const safetyGearRef = useRef(safetyGear);
   safetyGearRef.current = safetyGear;
+  const safetyGearTimers = useRef({});
   const pendingReactionAction = useRef(null);
   const [resultExportMessage, setResultExportMessage] = useState("");
   const [enteredLab, setEnteredLab] = useState(false);
@@ -204,7 +204,6 @@ export default function App() {
   const [catalogReady, setCatalogReady] = useState(false);
   const [rendererReady, setRendererReady] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [showcaseOpen, setShowcaseOpen] = useState(false);
   const [graphicsQuality, setGraphicsQuality] = useState(() => {
     try {
       const saved = window.localStorage.getItem("chemistry-world-graphics");
@@ -246,6 +245,23 @@ export default function App() {
   const nearTable = activeStation !== null;
   const reactionRun = useRef(0);
   const entryTimer = useRef(null);
+  const closeReactionTable = useCallback(() => {
+    setReactionTableOpen(false);
+    window.requestAnimationFrame(() => document.querySelector("canvas")?.focus({ preventScroll: true }));
+  }, []);
+
+  useEffect(() => () => Object.values(safetyGearTimers.current).forEach((timer) => window.clearTimeout(timer)), []);
+
+  useEffect(() => {
+    if (!reactionTableOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      closeReactionTable();
+    };
+    window.addEventListener("keydown", closeOnEscape, true);
+    return () => window.removeEventListener("keydown", closeOnEscape, true);
+  }, [reactionTableOpen, closeReactionTable]);
 
   const warnSafetyGearMissing = useCallback(() => {
     const hint = language === "hi"
@@ -256,7 +272,7 @@ export default function App() {
   }, [language]);
   const requestSafetyGear = useCallback((action, continueAfterPickup = false) => {
     const worn = safetyGearRef.current;
-    if (worn.coat && worn.gloves && worn.goggles) {
+    if (worn.coat === "worn" && worn.gloves === "worn" && worn.goggles === "worn") {
       action();
       return;
     }
@@ -264,16 +280,22 @@ export default function App() {
     warnSafetyGearMissing();
   }, [warnSafetyGearMissing]);
   const collectSafetyGear = useCallback((itemId) => {
-    if (!["coat", "gloves", "goggles"].includes(itemId) || safetyGearRef.current[itemId]) return;
+    if (!["coat", "gloves", "goggles"].includes(itemId) || safetyGearRef.current[itemId] !== "available") return;
     soundManager.playPickupSound();
-    const updated = { ...safetyGearRef.current, [itemId]: true };
+    const updated = { ...safetyGearRef.current, [itemId]: "collecting" };
     safetyGearRef.current = updated;
     setSafetyGear(updated);
-    if (updated.coat && updated.gloves && updated.goggles && pendingReactionAction.current) {
-      const continueReaction = pendingReactionAction.current;
-      pendingReactionAction.current = null;
-      window.setTimeout(continueReaction, 250);
-    }
+    safetyGearTimers.current[itemId] = window.setTimeout(() => {
+      if (safetyGearRef.current[itemId] !== "collecting") return;
+      const collected = { ...safetyGearRef.current, [itemId]: "worn" };
+      safetyGearRef.current = collected;
+      setSafetyGear(collected);
+      if (Object.values(collected).every((status) => status === "worn") && pendingReactionAction.current) {
+        const continueReaction = pendingReactionAction.current;
+        pendingReactionAction.current = null;
+        window.setTimeout(continueReaction, 250);
+      }
+    }, 430);
   }, []);
 
   useEffect(() => {
@@ -443,7 +465,7 @@ export default function App() {
   }, [enteredLab, reactionResult, quizOpen, quizSeated, uiHidden]);
 
   const addChemical = useCallback((chemical, interaction = {}) => {
-    if (!safetyGearRef.current.gloves) {
+    if (safetyGearRef.current.gloves !== "worn") {
       warnSafetyGearMissing();
       return;
     }
@@ -488,9 +510,9 @@ export default function App() {
   });
 
   const loadRecipe = (ids) => {
-    const resolved = ids.filter((id) => inventory.some((item) => item.id === id) || classAllChemicals[id]);
+    const resolved = ids.filter((id) => inventory.some((item) => item.id === id) || classAllChemicals[id] || allChemicals[id]);
     const additions = resolved.filter((id) => !inventory.some((item) => item.id === id))
-      .map((id) => ({ ...classAllChemicals[id], mass }));
+      .map((id) => ({ ...(classAllChemicals[id] || allChemicals[id]), mass }));
     if (additions.length) setInventory((current) => [...current, ...additions]);
     setBenchSelection(resolved.slice(0, 4));
     setReactionResult(null);
@@ -536,55 +558,6 @@ export default function App() {
   };
 
   const mixAtTable = () => requestSafetyGear(runSelectedReaction);
-
-  const launchShowcaseReaction = useCallback((setup) => {
-    requestSafetyGear(() => launchShowcaseReactionNow(setup), true);
-  }, [requestSafetyGear]);
-
-  const launchShowcaseReactionNow = useCallback((setup) => {
-    let targetReaction = NCERT_REACTIONS.find((r) => r.id === setup.id);
-    if (!targetReaction) {
-      targetReaction = {
-        id: setup.id,
-        name: setup.title,
-        chapter: `Class ${setup.classLevel} NCERT`,
-        equation: setup.equation,
-        reactants: setup.reactants.map((id) => ({ chemicalId: id, coefficient: 1 })),
-        products: [],
-        setup: setup.id.includes("balloon") ? "balloon" : setup.id.includes("chromatography") ? "chromatography" : undefined,
-        observations: {
-          gas: setup.category.includes("Gas") ? setup.observation : null,
-          precipitate: setup.category.includes("Precipitation") ? setup.observation : null,
-          colorChange: setup.observation,
-        },
-      };
-    }
-
-    const samples = setup.reactants.map((chemId) => {
-      const chem = allChemicals[chemId] || { id: chemId, name: chemId.replace(/_/g, " "), formula: chemId };
-      return { ...chem, mass: 10 };
-    });
-
-    const runId = ++reactionRun.current;
-    let outcome = null;
-    try {
-      outcome = calculateOutcome(targetReaction, samples, allChemicals);
-    } catch {
-      // fallback
-    }
-
-    const reactionPosition = stationPosition(getReactionStation(targetReaction));
-    setReactionResult({
-      ...targetReaction,
-      runId,
-      samples,
-      outcome,
-      stationPosition: reactionPosition,
-      setup: setup.id.includes("balloon") ? "balloon" : undefined,
-    });
-    setUiHidden(false);
-    setShowcaseOpen(false);
-  }, [allChemicals]);
 
   const simulation = useReactionSimulation(reactionResult, allChemicals);
   const openChemicalSearch = useCallback(() => {
@@ -846,19 +819,28 @@ export default function App() {
     }
   }
 
+  const modalOrWorkstationOpen =
+    reactionTableOpen ||
+    guideOpen ||
+    settingsOpen ||
+    studyRoomOpen ||
+    profileDashboardOpen ||
+    Boolean(selectedElement) ||
+    Boolean(selectedTheory);
+
   return <>
     <Canvas
       tabIndex={0}
       shadows={graphicsQuality === "high"}
       dpr={
         graphicsQuality === "low"
-          ? [0.6, 0.85]
+          ? [0.7, 0.95]
           : graphicsQuality === "high"
-          ? [1.0, 1.5]
-          : [0.85, 1.1]
+          ? [1.25, 2.0]
+          : [1.0, 1.3]
       }
       gl={{
-        antialias: graphicsQuality === "high",
+        antialias: graphicsQuality !== "low",
         powerPreference: "high-performance",
         alpha: false,
       }}
@@ -872,15 +854,18 @@ export default function App() {
         mouseSensitivity={mouseSensitivity} onOpenChemicalSearch={openChemicalSearch} onLeaveChemicalBench={closeChemicalSearch}
         mobileMoveRef={mobileMoveRef}
         graphicsQuality={graphicsQuality}
+        aimedGearId={interactionPrompt?.type === "safety-gear" ? interactionPrompt.itemId : null}
+        hideGlovedHand={modalOrWorkstationOpen || quizOpen}
         onElementSelect={setSelectedElement} onTheorySelect={setSelectedTheory} onInteractionPrompt={setInteractionPrompt} onInteractPoster={(target) => target?.type === "doubt-corner" ? setSelectedTheory({ type: "doubt-corner" }) : setSelectedTheory(target)}
         standRequest={standRequest} quizSeated={quizSeated}
         onOpenReactionTable={() => { if (nearTable) { setQuickSearchOpen(false); setSettingsOpen(false); setReactionTableOpen((open) => !open); } }}
-        movementLocked={reactionTableOpen}
+        movementLocked={modalOrWorkstationOpen}
         controlsEnabled={sceneReady && !reactionResult && !quizOpen}
         selectedClass={profile ? (isExamProfile(profile) ? profile.studyTrack : isAllClassesProfile(profile) ? "all" : profile.classLevel) : null} />
     </Canvas>
-    {!reactionResult && !quizOpen && !quizSeated && !reactionTableOpen && <MobileLabControls moveRef={mobileMoveRef} />}
+    {!reactionResult && !quizOpen && !quizSeated && !modalOrWorkstationOpen && <MobileLabControls moveRef={mobileMoveRef} />}
     {guideOpen && sceneReady && !reactionTableOpen && <LabGuide language={language} onClose={closeGuide} onPickStarterPair={loadRecipe}
+      onTeleportToBench={() => window.dispatchEvent(new Event("chemistry-lab-go-to-bench"))}
       availableReactionKeys={classReactions.map((reaction) => idsOf(reaction.reactants).sort().join("|"))} />}
     {!uiHidden && companionEnabled && !reactionTableOpen && <LabCompanion language={language} />}
     {!sceneReady && <div className="lab-loading" role="status">{t("Preparing the virtual lab…")}</div>}
@@ -902,16 +887,6 @@ export default function App() {
           </div>
         </section>}
       </div>}
-      {!uiHidden && !reactionResult && !quizOpen && !quizSeated && (
-        <button
-          className="study-room-shortcut showcase-toggle-btn"
-          type="button"
-          onClick={() => setShowcaseOpen(true)}
-          title="Open Reaction Setup Showcase"
-        >
-          🧪 {language === "hi" ? "प्रयोग प्रदर्शन" : "Reaction Setups"}
-        </button>
-      )}
       {!uiHidden && !reactionResult && !quizOpen && !quizSeated && <button className="study-room-shortcut" type="button" onClick={() => setStudyRoomOpen(true)}>{language === "hi" ? "अध्याय नोट्स" : "Chapter notes"}</button>}
       <button className="ui-visibility-toggle settings-toggle" type="button" aria-expanded={settingsOpen}
         aria-label={t("Settings")} title={`${t("Settings")} (L)`} onClick={() => setSettingsOpen((open) => !open)}>
@@ -922,6 +897,17 @@ export default function App() {
       <section className="lab-settings-panel" role="dialog" aria-modal="true" aria-labelledby="lab-settings-title">
         <button type="button" className="welcome-info-close" aria-label={t("Close settings")} onClick={() => setSettingsOpen(false)}>×</button>
         <span className="welcome-info-eyebrow">{t("LAB CONTROLS")}</span><h2 id="lab-settings-title">{t("Settings")}</h2>
+        <div className="settings-quick-links">
+          <button type="button" className="lab-guide-reopen" onClick={() => { setSettingsOpen(false); setStudyRoomOpen(true); }}>
+            {language === "hi" ? "अध्याय नोट्स" : "Chapter notes"}
+          </button>
+          <button type="button" className="lab-guide-reopen" onClick={() => { setSettingsOpen(false); setProfileDashboardOpen(true); }}>
+            {profile ? profileChoiceLabel(profile, t) : t("Guest profile")}
+          </button>
+          <button type="button" className="lab-guide-reopen" onClick={() => setLanguage((current) => current === "en" ? "hi" : "en")}>
+            {language === "hi" ? "English" : "हिंदी"}
+          </button>
+        </div>
         <div className="lab-setting-group">
           <div className="lab-setting-header">
             <span>
@@ -1030,9 +1016,9 @@ export default function App() {
     </>}
     {nearTable && reactionTableOpen && !reactionResult && !quizOpen && !quizSeated && <div className="workstation-backdrop"><ReactionTable chemicals={inventory} allChemicals={classAllChemicals} selected={benchSelection}
       onCollectChemical={addChemical} onToggle={toggleBenchChemical} onMix={mixAtTable} onLoadRecipe={loadRecipe}
-      onClose={() => setReactionTableOpen(false)}
+      onClose={closeReactionTable}
       sampleMass={mass} onSampleMassChange={(amount) => { setMass(amount); setInventory((current) => current.map((item) => ({ ...item, mass: amount }))); }}
-      reactions={stationReactions} safetyGearReady={safetyGear.coat && safetyGear.gloves && safetyGear.goggles} lockedClassLevel={hasBroadClassAccess(profile) ? null : (profile?.classLevel ?? null)} studyTrack={profile?.studyTrack ?? "ncert"} /></div>}
+      reactions={stationReactions} safetyGearReady={Object.values(safetyGear).every((status) => status === "worn")} lockedClassLevel={hasBroadClassAccess(profile) ? null : (profile?.classLevel ?? null)} studyTrack={profile?.studyTrack ?? "ncert"} /></div>}
     {studyRoomOpen && <Suspense fallback={<div className="study-notes-loading" role="status">{t("Loading chapter notes…")}</div>}>
       <StudyRoomPanel initialClassLevel={isExamProfile(profile) ? 11 : (profile?.classLevel ?? 9)} track={profile?.studyTrack ?? "ncert"} onClose={() => setStudyRoomOpen(false)} />
     </Suspense>}
@@ -1096,16 +1082,11 @@ export default function App() {
         exportStatus={resultExportMessage}
       />
     )}
-    {showcaseOpen && (
-      <ReactionShowcaseModal
-        language={language}
-        onSelectReaction={launchShowcaseReaction}
-        onClose={() => setShowcaseOpen(false)}
-      />
-    )}
-    {!uiHidden && enteredLab && <div className={"safety-gear-status" + (safetyGear.coat && safetyGear.gloves && safetyGear.goggles ? " all-ready" : "")} aria-label={language === "hi" ? "पहना हुआ सुरक्षा उपकरण" : "Worn safety equipment"}>
+    {!uiHidden && enteredLab && !modalOrWorkstationOpen && <div className={"safety-gear-status" + (Object.values(safetyGear).every((status) => status === "worn") ? " all-ready" : "")} aria-label={language === "hi" ? "पहना हुआ सुरक्षा उपकरण" : "Worn safety equipment"}>
       <span>{language === "hi" ? "PPE" : "SAFETY GEAR"}</span>
-      <b className={safetyGear.coat ? "on" : ""}>🥼</b><b className={safetyGear.gloves ? "on" : ""}>🧤</b><b className={safetyGear.goggles ? "on" : ""}>🥽</b>
+      <b className={safetyGear.coat === "worn" ? "on" : ""} aria-label={`${language === "hi" ? "लैब कोट" : "Lab coat"}: ${safetyGear.coat === "worn" ? (language === "hi" ? "एकत्र" : "collected") : (language === "hi" ? "बाकी" : "not collected")}`} title={language === "hi" ? "लैब कोट" : "Lab coat"}>🥼<i>{safetyGear.coat === "worn" ? "✓" : "·"}</i></b>
+      <b className={safetyGear.gloves === "worn" ? "on" : ""} aria-label={`${language === "hi" ? "दस्ताने" : "Gloves"}: ${safetyGear.gloves === "worn" ? (language === "hi" ? "एकत्र" : "collected") : (language === "hi" ? "बाकी" : "not collected")}`} title={language === "hi" ? "दस्ताने" : "Gloves"}>🧤<i>{safetyGear.gloves === "worn" ? "✓" : "·"}</i></b>
+      <b className={safetyGear.goggles === "worn" ? "on" : ""} aria-label={`${language === "hi" ? "सुरक्षा चश्मा" : "Safety goggles"}: ${safetyGear.goggles === "worn" ? (language === "hi" ? "एकत्र" : "collected") : (language === "hi" ? "बाकी" : "not collected")}`} title={language === "hi" ? "सुरक्षा चश्मा" : "Safety goggles"}>🥽<i>{safetyGear.goggles === "worn" ? "✓" : "·"}</i></b>
     </div>}
   </>;
 }

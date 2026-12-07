@@ -17,10 +17,7 @@ import CrucibleSetup from "./apparatus/CrucibleSetup";
 import MagnesiumRibbonBurner from "./apparatus/MagnesiumRibbonBurner";
 import ReagentContainer from "./apparatus/ReagentContainer";
 import SodiumWaterTweezers from "./apparatus/SodiumWaterTweezers";
-import ExothermicBalloonBottle from "./apparatus/ExothermicBalloonBottle";
-import ChromatographySetup from "./apparatus/ChromatographySetup";
 import EsterificationSetup from "./apparatus/EsterificationSetup";
-import GasCollectionTrough from "./apparatus/GasCollectionTrough";
 import DropperPrecipitation from "./apparatus/DropperPrecipitation";
 import RedoxDecolourisation from "./apparatus/RedoxDecolourisation";
 import LiquidVolume from "./effects/LiquidVolume";
@@ -272,93 +269,62 @@ function ExperimentRenderer({
       )}
 
       {/* =========================================================================
-          SPECIAL APPARATUS OVERRIDES (Image Showcase Experiments)
+          VERIFIED CATALOGUE SPECIAL APPARATUS
          ========================================================================= */}
-      {/* 1. Photosynthesis Paper Chromatography Setup */}
-      {(reaction?.id === "photosynthesis_chromatography" ||
-        reaction?.id?.includes("chromatography")) && (
-        <ChromatographySetup
-          position={[0, 0, 0]}
-          scale={1.25}
-          reactionProgress={reactionProgress}
-          language={language}
-        />
-      )}
-
-      {/* 2. Bottle Mixing with Inflating Balloon (Exothermic Reaction) */}
-      {(reaction?.id === "bottle_mixing_exothermic" ||
-        reaction?.setup === "balloon") && (
-        <ExothermicBalloonBottle
-          position={[0, 0, 0]}
-          scale={1.2}
-          reactionProgress={reactionProgress}
-          language={language}
-        />
-      )}
-
-      {/* 3. Esterification with Angled Liebig Condenser */}
+      {/* Esterification with Angled Liebig Condenser */}
       {(reaction?.id === "ethanol_ethanoic_acid_esterification" ||
-        reaction?.id?.includes("esterification")) && (
+        reaction?.id?.includes("esterification")) ? (
         <EsterificationSetup
           position={[0, 0, 0]}
           scale={1.2}
           reactionProgress={reactionProgress}
           language={language}
         />
-      )}
-
-      {/* 4. Redox Decolourisation of KMnO4 (Purple -> Colorless) */}
-      {(reaction?.id === "redox_kmno4_oxalic_acid" ||
-        (reaction?.id?.includes("kmno4") && !reaction?.id?.includes("electrolysis"))) && (
+      ) : (reaction?.id === "redox_kmno4_oxalic_acid" ||
+        (reaction?.id?.includes("kmno4") && !reaction?.id?.includes("electrolysis"))) ? (
         <RedoxDecolourisation
           position={[0, 0, 0]}
           scale={1.25}
           reactionProgress={reactionProgress}
           language={language}
         />
-      )}
+      ) : reaction?.id === "sodium_water" ? (
+        <SodiumWaterTweezers
+          position={[0, 0, 0]}
+          scale={1.25}
+          reactionProgress={reactionProgress}
+          actionProgress={actionProgress}
+        />
+      ) : null}
 
       {/* =========================================================================
           CATEGORY F: GAS EVOLUTION (Acid + Carbonate or Metal)
           Apparatus: Conical flask, delivery tube, receiver test tube with lime water
          ========================================================================= */}
       {config.category === EXPERIMENT_CATEGORIES.GAS_EVOLUTION &&
-        reaction?.id !== "photosynthesis_chromatography" &&
-        reaction?.id !== "bottle_mixing_exothermic" &&
+        reaction?.id !== "sodium_water" &&
         reaction?.id !== "ethanol_ethanoic_acid_esterification" &&
+        !reaction?.id?.includes("esterification") &&
         !reaction?.id?.includes("kmno4") && (
-        reaction?.id === "sodium_water" ? (
-          <SodiumWaterTweezers
-            position={[0, 0, 0]}
-            scale={1.25}
-            reactionProgress={reactionProgress}
-            actionProgress={actionProgress}
-          />
-        ) : (reaction?.id === "oxygen_preparation" ||
-             reaction?.id === "hydrogen_preparation" ||
-             reaction?.setup === "water_trough") ? (
-          <GasCollectionTrough
-            position={[0, 0, 0]}
-            scale={1.15}
-            reactionProgress={reactionProgress}
-            gasType={reaction?.id === "oxygen_preparation" ? "O₂" : "H₂"}
-            flaskReactants={reaction?.equation?.split("→")[0]?.trim() || "Zn + H₂SO₄"}
-            language={language}
-          />
-        ) : magnesiumAcidReaction ? <group>
-          {/* Magnesium + dilute hydrochloric acid: flask and metal strip, no flame. */}
+        magnesiumAcidReaction ? <group>
+          {/* Magnesium + dilute hydrochloric acid: conical flask, ribbon dipping into acid, H₂ bubbles */}
           <GlassFlask position={[0, 0, 0]} scale={1.35} />
-          <LiquidVolume position={[0, 0, 0]} shape="conical" fill={0.4} color="#b7e7f1" swirl={reactionProgress > 0.35} />
+          <LiquidVolume position={[0, 0, 0]} shape="conical" fill={0.42} color="#b7e7f1" swirl={reactionProgress > 0.32} />
           <GasEvolutionEffect position={[0, 0, 0]} color="#e5fbff" active={actionStarted} density="rapid" withVapourPlume={false} />
-          <mesh castShadow position={[THREE.MathUtils.lerp(-0.82, 0.02, actionProgress), THREE.MathUtils.lerp(0.82, 0.72, actionProgress), 0.15]} rotation={[0, 0, -0.18]} visible={reactionProgress < 0.96}>
-            <boxGeometry args={[0.055, 0.72, 0.025]} />
+          <mesh
+            castShadow
+            position={[
+              THREE.MathUtils.lerp(-0.45, 0.0, actionProgress),
+              THREE.MathUtils.lerp(1.42, 0.34, actionProgress),
+              0,
+            ]}
+            rotation={[0, 0, THREE.MathUtils.lerp(-0.22, -0.35, actionProgress)]}
+            scale={[1, Math.max(0.08, 1 - THREE.MathUtils.smoothstep(reactionProgress, 0.3, 0.96) * 0.92), 1]}
+            visible={reactionProgress < 0.96}
+          >
+            <boxGeometry args={[0.05, 0.56, 0.02]} />
             <meshStandardMaterial color="#c6d2d7" metalness={0.88} roughness={0.22} />
           </mesh>
-          <mesh position={[0, 0.66, 0]}>
-            <torusGeometry args={[0.205, 0.018, 8, 24]} />
-            <meshStandardMaterial color="#b7dce5" metalness={0.3} roughness={0.18} transparent opacity={0.7} />
-          </mesh>
-          {reactionProgress > 0.72 && <ReagentContainer position={[0.92, 0, 0.28]} scale={0.76} chemical={{ name: "Hydrogen", formula: "H₂", color: "#d7f4fa" }} />}
         </group> : <group>
           {/* Reaction Flask */}
           <GlassFlask position={[0, 0, 0]} scale={1.15} />
@@ -393,7 +359,8 @@ function ExperimentRenderer({
           CATEGORY G: DISPLACEMENT
           Apparatus: Beaker with solution, immersed metal strip/nail, reddish copper deposit
          ========================================================================= */}
-      {config.category === EXPERIMENT_CATEGORIES.DISPLACEMENT && (
+      {config.category === EXPERIMENT_CATEGORIES.DISPLACEMENT &&
+        reaction?.id !== "sodium_water" && (
         <MetalDisplacementSetup
           reactionProgress={reactionProgress}
           solutionColor={currentColor}
@@ -408,7 +375,11 @@ function ExperimentRenderer({
          ========================================================================= */}
       {(config.category === EXPERIMENT_CATEGORIES.COMBINATION_SYNTHESIS ||
         config.category === EXPERIMENT_CATEGORIES.REVERSIBLE_EQUILIBRIUM ||
-        config.category === EXPERIMENT_CATEGORIES.GENERAL_REACTION) && (
+        config.category === EXPERIMENT_CATEGORIES.GENERAL_REACTION) &&
+        reaction?.id !== "ethanol_ethanoic_acid_esterification" &&
+        !reaction?.id?.includes("esterification") &&
+        !reaction?.id?.includes("kmno4") &&
+        reaction?.id !== "sodium_water" && (
         <group>
           <GlassFlask position={[0, 0, 0]} scale={1.2} />
 

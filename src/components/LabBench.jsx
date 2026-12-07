@@ -12,7 +12,7 @@ function CabinetFront({ x }) {
   </group>;
 }
 
-export default function LabBench({ position = [0, 0, 0], sink = false, stationType = "mixing" }) {
+export default function LabBench({ position = [0, 0, 0], sink = false, stationType = "mixing", reactionActive = false }) {
   const universal = stationType === "universal";
   const benchWidth = universal ? 14.6 : 6.4;
   const stationLabel = universal ? "CENTRAL REACTION BENCH · ALL EXPERIMENTS" : stationType === "ignition" ? "IGNITION · COMBUSTION"
@@ -43,7 +43,7 @@ export default function LabBench({ position = [0, 0, 0], sink = false, stationTy
       <boxGeometry args={[0.16, 0.07, 0.16]} /><meshStandardMaterial color="#526a72" metalness={0.45} roughness={0.35} />
     </mesh>)}
 
-    {(stationType === "mixing" || universal) && <group position={[universal ? -4.7 : 0, 0, 0]}>
+    {!reactionActive && (stationType === "mixing" || universal) && <group position={[universal ? -4.7 : 0, 0, 0]}>
       <mesh position={[-2.1, 1.225, 0.45]}><boxGeometry args={[2.08, 0.025, 0.88]} /><meshStandardMaterial color="#536d75" roughness={0.72} /></mesh>
       <mesh position={[2.1, 1.225, 0.45]}><boxGeometry args={[1.45, 0.025, 0.88]} /><meshStandardMaterial color="#536d75" roughness={0.72} /></mesh>
       <TestTubeRack position={[-2.1, 1.27, 0.45]} />
@@ -52,7 +52,7 @@ export default function LabBench({ position = [0, 0, 0], sink = false, stationTy
 
     {/* Keep the shared worktop clear. Reaction-specific apparatus is rendered by
         ExperimentRenderer; a permanent burner here used to obscure every setup. */}
-    {stationType === "ignition" && <group position={[0, 1.23, 0.15]}>
+    {!reactionActive && stationType === "ignition" && <group position={[0, 1.23, 0.15]}>
       <mesh castShadow position={[0, 0.04, 0]}><boxGeometry args={[1.9, 0.08, 1.35]} /><meshStandardMaterial color="#c5b39e" roughness={0.72} /></mesh>
       <mesh castShadow position={[0, 0.24, 0]}><cylinderGeometry args={[0.32, 0.38, 0.32, 20]} /><meshStandardMaterial color="#53616a" metalness={0.72} roughness={0.3} /></mesh>
       <mesh castShadow position={[0, 0.78, 0]}><cylinderGeometry args={[0.12, 0.16, 0.82, 16]} /><meshStandardMaterial color="#77848a" metalness={0.72} roughness={0.28} /></mesh>
@@ -61,7 +61,7 @@ export default function LabBench({ position = [0, 0, 0], sink = false, stationTy
       <mesh position={[0, 0.42, 0.38]}><boxGeometry args={[1.2, 0.04, 0.32]} /><meshStandardMaterial color="#795334" /></mesh>
     </group>}
 
-    {(stationType === "electrolysis" || universal) && <group position={[universal ? 4.7 : 0, 1.23, 0.08]}>
+    {!reactionActive && (stationType === "electrolysis" || universal) && <group position={[universal ? 4.7 : 0, 1.23, 0.08]}>
       {/* Clear electrolysis tank with water and copper electrodes. */}
       <mesh position={[0, 0.72, 0]}><boxGeometry args={[2.35, 1.34, 1.12]} /><meshStandardMaterial color="#dce8e8" transparent opacity={0.18} depthWrite={false} roughness={0.12} metalness={0.08} /></mesh>
       <mesh position={[0, 0.47, 0]}><boxGeometry args={[2.16, 0.66, 0.94]} /><meshStandardMaterial color="#75b8cb" transparent opacity={0.48} depthWrite={false} roughness={0.15} /></mesh>

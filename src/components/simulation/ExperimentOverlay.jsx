@@ -44,19 +44,38 @@ function ExperimentOverlay({
   const spokenBeats = useRef(new Set());
   const soundedBeats = useRef(new Set());
   const beat = reactionProgress < 0.18 ? 0 : reactionProgress < 0.42 ? 1 : reactionProgress < 0.7 ? 2 : reactionProgress < 0.92 ? 3 : 4;
-  const magnesiumBurning = String(reaction?.id || "").toLowerCase().includes("magnesium") || /2?\s*mg\s*\+\s*o[₂2]\s*→\s*2?\s*mgo/i.test(reaction?.equation || "");
+  const reactionId = String(reaction?.id || "").toLowerCase();
+  const reactionEq = String(reaction?.equation || "");
+  const magnesiumBurning = reactionId === "magnesium_oxygen"
+    || reactionId.includes("magnesium_oxygen")
+    || /2?\s*mg\s*\+\s*o[₂2]\s*→\s*2?\s*mgo/i.test(reactionEq);
+  const magnesiumAcid = reactionId.includes("magnesium")
+    && !magnesiumBurning
+    && /hcl|hydrochloric|acid/i.test(`${reactionId} ${reactionEq}`);
   const beatLines = magnesiumBurning ? (language === "hi" ? [
     "उपकरण तैयार हैं। मैग्नीशियम की पट्टी को बर्नर के पास लाया जा रहा है।",
     "मैग्नीशियम की पट्टी को लौ में गर्म किया जा रहा है।",
     "पट्टी ऑक्सीजन में तेज़ सफ़ेद प्रकाश के साथ जल रही है।",
-    "सफ़ेद मैग्नीशियम ऑक्साइड पाउडर ट्रे में इकट्ठा हो रहा है।",
+    "सफ़ेद मैग्नीशियम ऑक्साइड पाउडर प्लेट में इकट्ठा हो रहा है।",
     "अभिक्रिया पूरी हुई: 2Mg और O₂ से 2MgO बना है।",
   ] : [
     "The apparatus is ready. The magnesium ribbon is moving toward the burner.",
     "The ribbon is being heated in the flame.",
     "Magnesium is burning in oxygen with a brilliant white light.",
-    "White magnesium oxide powder is collecting in the tray.",
+    "White magnesium oxide powder is collecting in the ceramic dish.",
     "The reaction is complete: 2Mg and O₂ formed 2MgO.",
+  ]) : magnesiumAcid ? (language === "hi" ? [
+    "शंक्वाकार फ्लास्क में तनु हाइड्रोक्लोरिक अम्ल तैयार है।",
+    "मैग्नीशियम की पट्टी को अम्ल में डाला जा रहा है।",
+    "तेज़ बुदबुदाहट के साथ हाइड्रोजन गैस के बुलबुले निकल रहे हैं।",
+    "विलयन में मैग्नीशियम क्लोराइड बन रहा है और हाइड्रोजन गैस बाहर निकल रही है।",
+    "अभिक्रिया पूरी हुई: Mg + 2HCl → MgCl₂ + H₂।",
+  ] : [
+    "Dilute hydrochloric acid is ready in the conical flask.",
+    "The magnesium ribbon is entering the acid.",
+    "Rapid effervescence: hydrogen gas bubbles are evolving from the ribbon.",
+    "Magnesium chloride forms in solution as hydrogen gas escapes.",
+    "Reaction complete: Mg + 2HCl → MgCl₂ + H₂.",
   ]) : (language === "hi" ? [
     "उपकरण तैयार हैं। अभिकारक अभिक्रिया पात्र के पास लाए जा रहे हैं।",
     "नमूने मिल रहे हैं; अब रंग और विलयन में बदलाव देखें।",
@@ -106,23 +125,24 @@ function ExperimentOverlay({
     if (!isPlaying) return;
     if (soundedBeats.current.has(beat)) return;
     soundedBeats.current.add(beat);
-    if (beat === 1) soundManager.playPourSound(1.2);
+    if (beat === 1 && !magnesiumBurning && config.category !== EXPERIMENT_CATEGORIES.THERMAL_DECOMPOSITION && config.category !== EXPERIMENT_CATEGORIES.ELECTROLYSIS) {
+      soundManager.playPourSound(1.1);
+    }
     if (beat === 2) soundManager.playReactionSound({
       gas: Boolean(config.gas?.hasGas),
       heat: Boolean(config.isExothermic || config.isEndothermic || config.requiresHeating),
-      light: Boolean(reaction?.observations?.lightProduced),
-      precipitate: Boolean(config.precipitate?.hasPrecipitate), duration: 3.4,
+      light: Boolean(reaction?.observations?.lightProduced || magnesiumBurning),
+      precipitate: Boolean(config.precipitate?.hasPrecipitate), duration: 3.2,
     });
     if (beat === 3 && config.precipitate?.hasPrecipitate) soundManager.playReactionSound({ precipitate: true, duration: 1.8 });
     if (beat === 4) soundManager.stopReactionSound();
-  }, [beat, config, isPlaying, reaction, reactionProgress]);
+  }, [beat, config, isPlaying, magnesiumBurning, reaction, reactionProgress]);
 
   const samples = reaction?.samples || [];
   const products = config.products?.length ? config.products : productDetails;
   const equation = reaction?.equation || "";
   const categoryLabel = formatCategoryLabel(config.category, language);
-  const isMagnesiumBurning = String(reaction?.id || "").toLowerCase().includes("magnesium") || /2?\s*mg\s*\+\s*o[₂2]\s*→\s*2?\s*mgo/i.test(equation);
-  const observationSummary = isMagnesiumBurning
+  const observationSummary = magnesiumBurning
     ? (language === "hi" ? "मैग्नीशियम तेज़ सफ़ेद प्रकाश के साथ जलता है और सफ़ेद मैग्नीशियम ऑक्साइड बनाता है।" : "Magnesium burns with a brilliant white light and leaves white magnesium oxide.")
     : reaction?.observations?.colorChange === "bright_white_flame"
       ? (language === "hi" ? "तेज़ सफ़ेद ज्वाला दिखाई देती है।" : "A bright white flame is visible.")

@@ -136,6 +136,7 @@ export default function MobileLabControls({ moveRef }) {
             onPointerDown={handleDirectionPress("up")}
             onPointerUp={handleDirectionRelease}
             onPointerCancel={handleDirectionRelease}
+            onLostPointerCapture={handleDirectionRelease}
             onPointerMove={handlePointerMove}
           >
             <span>▲</span>
@@ -150,6 +151,7 @@ export default function MobileLabControls({ moveRef }) {
             onPointerDown={handleDirectionPress("left")}
             onPointerUp={handleDirectionRelease}
             onPointerCancel={handleDirectionRelease}
+            onLostPointerCapture={handleDirectionRelease}
             onPointerMove={handlePointerMove}
           >
             <span>◀</span>
@@ -164,6 +166,7 @@ export default function MobileLabControls({ moveRef }) {
             onPointerDown={handleDirectionPress("down")}
             onPointerUp={handleDirectionRelease}
             onPointerCancel={handleDirectionRelease}
+            onLostPointerCapture={handleDirectionRelease}
             onPointerMove={handlePointerMove}
           >
             <span>▼</span>
@@ -178,6 +181,7 @@ export default function MobileLabControls({ moveRef }) {
             onPointerDown={handleDirectionPress("right")}
             onPointerUp={handleDirectionRelease}
             onPointerCancel={handleDirectionRelease}
+            onLostPointerCapture={handleDirectionRelease}
             onPointerMove={handlePointerMove}
           >
             <span>▶</span>
