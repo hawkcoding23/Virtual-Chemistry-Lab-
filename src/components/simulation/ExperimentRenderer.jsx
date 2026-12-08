@@ -25,6 +25,8 @@ import PrecipitateEffect from "./effects/PrecipitateEffect";
 import GasEvolutionEffect from "./effects/GasEvolutionEffect";
 import ThermalGlowEffect from "./effects/ThermalGlowEffect";
 import FlameEffect from "./effects/FlameEffect";
+import ReactionAtmosphere from "./effects/ReactionAtmosphere";
+import { mixReactionColor, resolveReactionVisuals } from "./reactionVisuals";
 
 function ExperimentRenderer({
   language = "en",
@@ -38,6 +40,7 @@ function ExperimentRenderer({
     () => buildExperimentConfig(reaction, allChemicals),
     [reaction, allChemicals]
   );
+  const visuals = useMemo(() => resolveReactionVisuals(reaction, config), [reaction, config]);
 
   const setupProgress = THREE.MathUtils.smoothstep(reactionProgress, 0, 0.12);
   const actionProgress = THREE.MathUtils.smoothstep(reactionProgress, 0.12, 0.58);
@@ -57,11 +60,8 @@ function ExperimentRenderer({
         reactionProgress
       );
     }
-    return new THREE.Color(config.startColor).lerp(
-      new THREE.Color(config.finalColor),
-      reactionProgress
-    );
-  }, [config, reactionProgress]);
+    return mixReactionColor(visuals, reactionProgress);
+  }, [config, reactionProgress, visuals]);
 
   // Thermometer temperature calculation
   const currentTemperature = useMemo(() => {
@@ -406,6 +406,7 @@ function ExperimentRenderer({
               color={config.precipitate.color}
               progress={reactionProgress}
               settles={config.precipitate.settles}
+              particleCount={graphicsQuality === "low" ? 11 : graphicsQuality === "medium" ? 25 : 42}
             />
           )}
 
@@ -419,6 +420,8 @@ function ExperimentRenderer({
           )}
         </group>
       )}
+
+      <ReactionAtmosphere progress={reactionProgress} thermal={visuals.thermal} quality={graphicsQuality} />
 
     </group>
   );

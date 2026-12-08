@@ -3,6 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import GlassBeaker from "./GlassBeaker";
 import PrecipitateEffect from "../effects/PrecipitateEffect";
+import PourStream from "../effects/PourStream";
 
 function DropperPrecipitation({
   position = [0, 0, 0],
@@ -91,6 +92,9 @@ function DropperPrecipitation({
       </group>
 
       {/* Falling Reagent Droplet */}
+      {reactionProgress > 0.08 && reactionProgress < 0.86 && (
+        <PourStream color={reagentColor} flow={actionProgress} />
+      )}
       <mesh ref={dropRef} position={[0.15, 0.9, 0]} visible={false}>
         <sphereGeometry args={[0.022, 12, 10]} />
         <meshStandardMaterial color={reagentColor} />

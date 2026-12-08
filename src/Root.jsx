@@ -1,5 +1,4 @@
 import { Component } from 'react';
-import PremiumCursor from './ui/PremiumCursor';
 import LabApp from './LabApp';
 
 class AppErrorBoundary extends Component {
@@ -22,5 +21,5 @@ class AppErrorBoundary extends Component {
 }
 
 export default function Root() {
-  return <AppErrorBoundary><><LabApp /><PremiumCursor /></></AppErrorBoundary>;
+  return <AppErrorBoundary><LabApp /></AppErrorBoundary>;
 }

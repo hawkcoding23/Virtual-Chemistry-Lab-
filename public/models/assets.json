@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "units": "metres",
+  "assets": {
+    "reagent_bottle_round": { "file": "reagent_bottle_round.glb", "targetHeight": 0.22, "scale": 1, "rotation": [0, 0, 0], "pivotOffset": [0, 0, 0], "gripSocket": [0, 0.1, 0], "pourLip": [0, 0.2, 0], "license": "User supplied; record source and SPDX license in CREDITS.md" },
+    "beaker": { "file": "beaker.glb", "targetHeight": 0.15, "scale": 1, "rotation": [0, 0, 0], "pivotOffset": [0, 0, 0], "gripSocket": [0.04, 0.06, 0], "pourLip": [0, 0.15, 0.05], "license": "User supplied; record source and SPDX license in CREDITS.md" },
+    "conical_flask": { "file": "conical_flask.glb", "targetHeight": 0.17, "scale": 1, "rotation": [0, 0, 0], "pivotOffset": [0, 0, 0], "gripSocket": [0, 0.07, 0], "pourLip": [0, 0.17, 0], "license": "User supplied; record source and SPDX license in CREDITS.md" },
+    "test_tube": { "file": "test_tube.glb", "targetHeight": 0.16, "scale": 1, "rotation": [0, 0, 0], "pivotOffset": [0, 0, 0], "gripSocket": [0, 0.08, 0], "pourLip": [0, 0.16, 0], "license": "User supplied; record source and SPDX license in CREDITS.md" },
+    "burette_stand": { "file": "burette_stand.glb", "targetHeight": 0.8, "scale": 1, "rotation": [0, 0, 0], "pivotOffset": [0, 0, 0], "gripSocket": [0, 0.35, 0], "pourLip": [0, 0.78, 0], "license": "User supplied; record source and SPDX license in CREDITS.md" },
+    "bunsen_burner": { "file": "bunsen_burner.glb", "targetHeight": 0.14, "scale": 1, "rotation": [0, 0, 0], "pivotOffset": [0, 0, 0], "gripSocket": [0.02, 0.06, 0], "pourLip": [0, 0.14, 0], "license": "User supplied; record source and SPDX license in CREDITS.md" },
+    "lab_coat": { "file": "lab_coat.glb", "targetHeight": 1.35, "scale": 1, "rotation": [0, 0, 0], "pivotOffset": [0, 0, 0], "gripSocket": [0, 0.8, 0], "pourLip": null, "license": "User supplied; record source and SPDX license in CREDITS.md" },
+    "gloves": { "file": "gloves.glb", "targetHeight": 0.19, "scale": 1, "rotation": [0, 0, 0], "pivotOffset": [0, 0, 0], "gripSocket": [0, 0.08, 0], "pourLip": null, "license": "User supplied; record source and SPDX license in CREDITS.md" },
+    "goggles": { "file": "goggles.glb", "targetHeight": 0.1, "scale": 1, "rotation": [0, 0, 0], "pivotOffset": [0, 0, 0], "gripSocket": [0, 0.04, 0], "pourLip": null, "license": "User supplied; record source and SPDX license in CREDITS.md" },
+    "stool": { "file": "stool.glb", "targetHeight": 0.65, "scale": 1, "rotation": [0, 0, 0], "pivotOffset": [0, 0, 0], "gripSocket": [0, 0.3, 0], "pourLip": null, "license": "User supplied; record source and SPDX license in CREDITS.md" },
+    "bench": { "file": "bench.glb", "targetHeight": 0.92, "scale": 1, "rotation": [0, 0, 0], "pivotOffset": [0, 0, 0], "gripSocket": [0, 0.45, 0], "pourLip": null, "license": "User supplied; record source and SPDX license in CREDITS.md" },
+    "shelf": { "file": "shelf.glb", "targetHeight": 2, "scale": 1, "rotation": [0, 0, 0], "pivotOffset": [0, 0, 0], "gripSocket": [0, 1, 0], "pourLip": null, "license": "User supplied; record source and SPDX license in CREDITS.md" },
+    "teacher": { "file": "teacher.glb", "targetHeight": 1.75, "scale": 1, "rotation": [0, 0, 0], "pivotOffset": [0, 0, 0], "gripSocket": [0.28, 0.95, 0], "pourLip": null, "rigged": true, "animations": { "idle": ["idle"], "talk": ["talk", "speak"], "wave": ["wave", "waving"] }, "license": "User supplied; record source and SPDX license in CREDITS.md" },
+    "player_arms": { "file": "player_arms.glb", "targetHeight": 0.75, "scale": 1, "rotation": [0, 0, 0], "pivotOffset": [0, 0, 0], "gripSocket": [0.08, 0.3, 0], "pourLip": null, "license": "User supplied; record source and SPDX license in CREDITS.md" }
+  }
+}

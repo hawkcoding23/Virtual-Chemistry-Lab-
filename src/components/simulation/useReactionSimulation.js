@@ -6,7 +6,9 @@ const REACTION_DURATION_SECONDS = 17;
 export function useReactionSimulation(reaction, allChemicals) {
   const [reactionProgress, setReactionProgress] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
-  const [playbackSpeed, setPlaybackSpeed] = useState(1);
+  const [basePlaybackSpeed, setBasePlaybackSpeed] = useState(1);
+  const [heldPlaybackSpeed, setHeldPlaybackSpeed] = useState(null);
+  const playbackSpeed = heldPlaybackSpeed ?? basePlaybackSpeed;
   const [explanationOpen, setExplanationOpen] = useState(false);
 
   const config = useMemo(() => reaction ? buildExperimentConfig(reaction, allChemicals) : null,
@@ -14,6 +16,39 @@ export function useReactionSimulation(reaction, allChemicals) {
   const frameRef = useRef(null);
   const lastFrameRef = useRef(null);
   const progressRef = useRef(0);
+  const heldSpeed = useRef(null);
+
+  useEffect(() => {
+    if (!reaction) return undefined;
+    const begin = (speed) => {
+      if (heldSpeed.current !== null) return;
+      heldSpeed.current = speed;
+      setHeldPlaybackSpeed(speed);
+    };
+    const end = () => {
+      if (heldSpeed.current === null) return;
+      heldSpeed.current = null;
+      setHeldPlaybackSpeed(null);
+    };
+    const down = (event) => {
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName))) return;
+      if (event.code === "KeyT") begin(0.35);
+      if (event.code === "KeyY") begin(2.5);
+    };
+    const up = (event) => { if (event.code === "KeyT" || event.code === "KeyY") end(); };
+    const mobile = (event) => event.detail?.speed == null ? end() : begin(event.detail.speed);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", end);
+    window.addEventListener("chemistry-lab-playback-hold", mobile);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", end);
+      window.removeEventListener("chemistry-lab-playback-hold", mobile);
+      end();
+    };
+  }, [reaction?.runId]);
 
   useEffect(() => {
     progressRef.current = 0;
@@ -65,7 +100,7 @@ export function useReactionSimulation(reaction, allChemicals) {
   }, []);
 
   const toggleSpeed = useCallback(() => {
-    setPlaybackSpeed((speed) => speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1);
+    setBasePlaybackSpeed((speed) => speed === 1 ? 1.5 : speed === 1.5 ? 2 : 1);
   }, []);
 
   const toggleExplanation = useCallback(() => setExplanationOpen((open) => !open), []);

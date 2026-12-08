@@ -1,5 +1,6 @@
 import { memo, useMemo } from "react";
 import * as THREE from "three";
+import { LAB_MATERIALS } from "../../../3d/materials";
 
 const FLASK_PROFILE = [
   new THREE.Vector2(0.48, 0.03),
@@ -25,13 +26,16 @@ function GlassFlask({ position = [0, 0, 0], scale = 1, volumeMarks = true }) {
       {/* Outer transparent Erlenmeyer glass body */}
       <mesh geometry={geometry} castShadow receiveShadow>
         <meshPhysicalMaterial
+          {...LAB_MATERIALS.glass}
           color="#ebf7f9"
           transparent
           opacity={0.34}
           roughness={0.07}
           transmission={0.68}
-          thickness={0.06}
+          thickness={0.04}
           ior={1.5}
+          clearcoat={1}
+          envMapIntensity={0.8}
           side={THREE.DoubleSide}
           depthWrite={false}
         />

@@ -1,5 +1,6 @@
 import { memo, useMemo } from "react";
 import * as THREE from "three";
+import { LAB_MATERIALS } from "../../../3d/materials";
 
 const BEAKER_PROFILE = [
   new THREE.Vector2(0.42, 0.02),
@@ -20,13 +21,16 @@ function GlassBeaker({ position = [0, 0, 0], scale = 1, volumeMarks = true }) {
       {/* Outer transparent glass body */}
       <mesh geometry={geometry} castShadow receiveShadow>
         <meshPhysicalMaterial
+          {...LAB_MATERIALS.glass}
           color="#e8f6f8"
           transparent
           opacity={0.35}
           roughness={0.08}
           transmission={0.65}
-          thickness={0.06}
+          thickness={0.04}
           ior={1.5}
+          clearcoat={1}
+          envMapIntensity={0.8}
           side={THREE.DoubleSide}
           depthWrite={false}
         />

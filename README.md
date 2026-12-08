@@ -21,4 +21,9 @@ The lab bundles its chemistry data with the frontend. It does not need a hosted 
 - Find the 118-element periodic table on the right wall. The back wall has no chart.
 - View the human-sized skeleton model upright on its display stand beside the main bench.
 
-The bundled catalogue currently contains 81 curated reaction simulations across the two school levels. Calculated masses are estimates from the balanced equation and selected sample sizes; the app does not model real lab yield, temperature, pressure, or reaction kinetics. Heating, light, and catalyst requirements are shown as notes rather than animated lab steps.
+The bundled catalogue includes NCERT reactions for Classes 9–12 and additional entrance-track content. Calculated masses are estimates from the balanced equation and selected sample sizes; the app does not model real lab yield, temperature, pressure, or reaction kinetics. Heating, light, and catalyst requirements are shown as notes rather than animated lab steps.
+
+## Project notes
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [How to add an experiment](docs/ADDING-EXPERIMENTS.md)

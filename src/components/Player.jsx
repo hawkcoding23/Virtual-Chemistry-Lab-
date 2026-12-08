@@ -37,6 +37,9 @@ export default function Player({
   quizDoorOpen = false,
   onOpenChemicalSearch,
   onOpenReactionTable,
+  onToggleHeldChemical,
+  inventoryChemicals = [],
+  onSelectInventoryChemical,
   movementLocked = false,
   onLeaveChemicalBench,
   mouseSensitivity = 1,
@@ -80,9 +83,19 @@ export default function Player({
   const touchLook = useRef(null);
   const lastTouchAt = useRef(0);
   const mobileDirection = useRef({ x: 0, y: 0, sprinting: false });
+  const focusOffset = useRef(new THREE.Vector3());
+  const focusEase = useRef(0);
+  const focusRaycaster = useRef(new THREE.Raycaster());
+  const focusCheckAt = useRef(0);
+  const focusDistance = useRef(0.22);
 
   movementEnabled.current = enabled;
   controlsSuspended.current = seatedInQuizRoom;
+
+  useEffect(() => {
+    camera.near = 0.05;
+    camera.updateProjectionMatrix();
+  }, [camera]);
 
   const standFromQuizSeat = useCallback(() => {
     if (!seated.current) return;
@@ -99,8 +112,8 @@ export default function Player({
     onSitQuizSeat?.(false);
   }, [camera, onSitQuizSeat]);
 
-  const interact = useCallback((clickedTarget = null) => {
-    const target = clickedTarget ?? interactionTarget.current;
+  const interact = useCallback((clickedTarget) => {
+    const target = clickedTarget === undefined ? interactionTarget.current : clickedTarget;
     if (!seated.current && target?.type === "gate") {
       if (target.id === "chemical") {
         onInteractChemicalDoor?.();
@@ -111,6 +124,8 @@ export default function Player({
       }
     } else if (!seated.current && target?.type === "safety-gear") {
       onCollectSafetyGear?.(target.itemId);
+    } else if (!seated.current && target?.type === "chemical") {
+      target.collect?.();
     } else if (!seated.current && (target?.type === "poster" || target?.type === "doubt-corner")) {
       onInteractPoster?.(target);
       controls.current?.unlock?.();
@@ -119,6 +134,8 @@ export default function Player({
       controls.current?.unlock?.();
     } else if (seated.current) {
       onInteractQuiz?.();
+    } else if (clickedTarget === undefined && !target && onToggleHeldChemical) {
+      onToggleHeldChemical();
     } else if (Math.hypot(camera.position.x + 30.05, camera.position.z) < 3.4) {
       onOpenChemicalSearch?.();
     } else if (chemicalDoorNear.current) {
@@ -150,7 +167,7 @@ export default function Player({
       }
     }
   }, [camera, onInteractChemicalDoor, onInteractQuizDoor, onInteractPoster, onInteractQuiz,
-    onOpenChemicalSearch, onOpenReactionTable, onSitQuizSeat, onCollectSafetyGear, chemicalDoorOpen, quizDoorOpen]);
+    onOpenChemicalSearch, onOpenReactionTable, onToggleHeldChemical, onSitQuizSeat, onCollectSafetyGear, chemicalDoorOpen, quizDoorOpen]);
 
   useEffect(() => {
     if (standRequest > 0) standFromQuizSeat();
@@ -291,6 +308,15 @@ export default function Player({
       }
       if (event.repeat) return;
 
+      if (/^Digit[1-8]$/.test(event.code)) {
+        const chemical = inventoryChemicals[Number(event.code.slice(-1)) - 1];
+        if (chemical) {
+          event.preventDefault();
+          onSelectInventoryChemical?.(chemical.id);
+          return;
+        }
+      }
+
       if (event.code === "Space" && !seated.current) jumpRequested.current = true;
 
       if (event.code === "KeyC") {
@@ -327,7 +353,7 @@ export default function Player({
       document.removeEventListener("pointerlockchange", clear);
       document.removeEventListener("visibilitychange", clear);
     };
-  }, [enabled, interact, movementLocked, standFromQuizSeat]);
+  }, [enabled, interact, inventoryChemicals, movementLocked, onSelectInventoryChemical, standFromQuizSeat]);
 
   useEffect(() => {
     if (movementLocked) {
@@ -378,7 +404,10 @@ export default function Player({
     framedReaction.current = reactionRunId;
   }, [camera, reactionRunId, reactionStationPosition, reactionFocus]);
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
+    // Remove last frame's view-only dolly before movement and collision math.
+    camera.position.sub(focusOffset.current);
+    focusOffset.current.set(0, 0, 0);
     if (!enabled) {
       keys.current = {};
       if (tableState.current !== null) {
@@ -571,6 +600,35 @@ export default function Player({
       tableState.current = activeStation;
       onNearTable?.(activeStation);
     }
+
+    // Looking down at a nearby workstation eases the view forward and narrows
+    // the lens. A short ray acts as a spring arm so the dolly stops at surfaces.
+    const stationDistance = activeStation
+      ? stationDistances.find((station) => station.id === activeStation)?.distance ?? Infinity
+      : Infinity;
+    const wantsFocus = camera.rotation.x < -0.61 && stationDistance < 6.5 && !movementLocked;
+    const easeRate = 1 - Math.exp(-delta / 0.25);
+    focusEase.current = THREE.MathUtils.lerp(focusEase.current, wantsFocus ? 1 : 0, easeRate);
+    const targetDistance = wantsFocus ? 0.24 : 0;
+    if (wantsFocus && state.clock.elapsedTime - focusCheckAt.current > 0.1) {
+      focusCheckAt.current = state.clock.elapsedTime;
+      const direction = camera.getWorldDirection(new THREE.Vector3());
+      focusRaycaster.current.set(camera.position, direction);
+      focusRaycaster.current.far = 0.55;
+      const hits = focusRaycaster.current.intersectObjects(state.scene.children, true);
+      const nearestSolid = hits.find((hit) => hit.object.visible && !hit.object.userData?.ignoreCameraCollision);
+      focusDistance.current = nearestSolid ? THREE.MathUtils.clamp(nearestSolid.distance - 0.16, 0, 0.24) : 0.24;
+    }
+    const allowedDistance = wantsFocus ? Math.min(targetDistance, focusDistance.current) : targetDistance;
+    const focusLength = allowedDistance * focusEase.current;
+    if (focusLength > 0) {
+      const direction = camera.getWorldDirection(new THREE.Vector3());
+      focusOffset.current.copy(direction.multiplyScalar(focusLength)).add(new THREE.Vector3(0, -0.035 * focusEase.current, 0));
+      camera.position.add(focusOffset.current);
+    }
+    const normalFov = 70;
+    camera.fov = THREE.MathUtils.damp(camera.fov, normalFov - 5 * focusEase.current, 4, delta);
+    camera.updateProjectionMatrix();
 
     const nearQuizSeat = QUIZ_SEATS.some(
       (seat) => Math.hypot(camera.position.x - seat.x, camera.position.z - seat.z) < 1.65

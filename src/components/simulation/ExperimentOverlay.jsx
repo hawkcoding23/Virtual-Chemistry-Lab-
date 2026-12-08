@@ -1,8 +1,10 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import ReactionNarration from "./ReactionNarration";
 import { translate, localizeScienceHindi } from "../../i18n";
 import { EXPERIMENT_CATEGORIES } from "./simulationEngine";
 import soundManager from "../../utils/soundManager";
+import { resolveReactionVisuals } from "./reactionVisuals";
+import MoleculeView from "./MoleculeView";
 
 function formatCategoryLabel(category, language = "en") {
   const map = {
@@ -41,8 +43,25 @@ function ExperimentOverlay({
   reactionProgress = 0,
 }) {
   const [detailsTab, setDetailsTab] = useState("observations"); // "observations" | "explanation" | "products"
+  const [inspectState, setInspectState] = useState({ active: false, zoomWarning: false });
+  const [moleculeView, setMoleculeView] = useState(false);
   const spokenBeats = useRef(new Set());
   const soundedBeats = useRef(new Set());
+  const visuals = useMemo(() => resolveReactionVisuals(reaction, config), [reaction, config]);
+  useEffect(() => {
+    const inspect = (event) => setInspectState(event.detail ?? { active: false, zoomWarning: false });
+    const moleculeKey = (event) => {
+      const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName));
+      if (event.code === "KeyM" && !event.repeat && !typing) setMoleculeView((value) => !value);
+    };
+    window.addEventListener("chemistry-lab-inspect-state", inspect);
+    window.addEventListener("keydown", moleculeKey);
+    return () => {
+      window.removeEventListener("chemistry-lab-inspect-state", inspect);
+      window.removeEventListener("keydown", moleculeKey);
+    };
+  }, []);
+  const toggleInspect = () => window.dispatchEvent(new CustomEvent("chemistry-lab-inspect-toggle", { detail: { active: !inspectState.active } }));
   const beat = reactionProgress < 0.18 ? 0 : reactionProgress < 0.42 ? 1 : reactionProgress < 0.7 ? 2 : reactionProgress < 0.92 ? 3 : 4;
   const reactionId = String(reaction?.id || "").toLowerCase();
   const reactionEq = String(reaction?.equation || "");
@@ -129,14 +148,12 @@ function ExperimentOverlay({
       soundManager.playPourSound(1.1);
     }
     if (beat === 2) soundManager.playReactionSound({
-      gas: Boolean(config.gas?.hasGas),
-      heat: Boolean(config.isExothermic || config.isEndothermic || config.requiresHeating),
-      light: Boolean(reaction?.observations?.lightProduced || magnesiumBurning),
-      precipitate: Boolean(config.precipitate?.hasPrecipitate), duration: 3.2,
+      ...visuals.sound,
+      light: Boolean(visuals.sound.light || magnesiumBurning),
     });
-    if (beat === 3 && config.precipitate?.hasPrecipitate) soundManager.playReactionSound({ precipitate: true, duration: 1.8 });
+    if (beat === 3 && visuals.precipitate.enabled) soundManager.playReactionSound({ precipitate: true, duration: 1.8 });
     if (beat === 4) soundManager.stopReactionSound();
-  }, [beat, config, isPlaying, magnesiumBurning, reaction, reactionProgress]);
+  }, [beat, config, isPlaying, magnesiumBurning, reaction, reactionProgress, visuals]);
 
   const samples = reaction?.samples || [];
   const products = config.products?.length ? config.products : productDetails;
@@ -147,6 +164,7 @@ function ExperimentOverlay({
     : reaction?.observations?.colorChange === "bright_white_flame"
       ? (language === "hi" ? "तेज़ सफ़ेद ज्वाला दिखाई देती है।" : "A bright white flame is visible.")
       : reaction?.observations?.colorChange || (config.gas?.hasGas ? (language === "hi" ? config.gas.testHi : config.gas.test) : null) || (config.precipitate?.hasPrecipitate ? `${translate(language, "Precipitate:")} ${config.precipitate.name}` : null) || reaction?.observations?.temperatureChange || translate(language, "Track the visible changes as the reaction proceeds.");
+  const safetyNote = reaction?.hazardWarning ?? reaction?.gameEffect?.safetyNote;
   const stationLabel = {
     ignition: language === "hi" ? "केंद्रीय मेज़ · ताप और प्रज्वलन उपकरण" : "Central bench · heating & ignition setup",
     electrolysis: language === "hi" ? "केंद्रीय मेज़ · विद्युत अपघटन उपकरण" : "Central bench · electrolysis setup",
@@ -156,6 +174,13 @@ function ExperimentOverlay({
   return (
     <div className={`experiment-hud-overlay${explanationOpen ? " has-explanation" : ""}${isPlaying && !isComplete ? " is-playing" : ""}`} role="complementary" aria-label={translate(language, "Virtual experiment workstation")}>
       <p className="reaction-home-safety-note reaction-home-safety-floating">⚠ {language === "hi" ? "केवल सीखने के लिए · घर पर ये प्रयोग न करें।" : "For learning only · Do not try these experiments at home."}</p>
+      <div className="reaction-inspect-tools">
+        <button type="button" onClick={toggleInspect}>{inspectState.active ? (language === "hi" ? "दृश्य बंद करें" : "Exit inspect") : (language === "hi" ? "निरीक्षण" : "Inspect")}</button>
+        <button type="button" onClick={() => setMoleculeView((value) => !value)}>{moleculeView ? "3D" : (language === "hi" ? "अणु (M)" : "Molecule (M)")}</button>
+        {inspectState.active && <span>{inspectState.zoomWarning ? (language === "hi" ? "ज़ूम के लिए CAPS LOCK चालू करें" : "Turn Caps Lock on to zoom") : (language === "hi" ? "SHIFT + ड्रैग · CAPS LOCK + स्क्रॉल" : "SHIFT + drag · CAPS LOCK + scroll")}</span>}
+        <button type="button" className="inspect-slowmo-button" onPointerDown={() => window.dispatchEvent(new CustomEvent("chemistry-lab-playback-hold", { detail: { speed: 0.35 } }))} onPointerUp={() => window.dispatchEvent(new CustomEvent("chemistry-lab-playback-hold", { detail: { speed: null } }))} onPointerCancel={() => window.dispatchEvent(new CustomEvent("chemistry-lab-playback-hold", { detail: { speed: null } }))} onPointerLeave={() => window.dispatchEvent(new CustomEvent("chemistry-lab-playback-hold", { detail: { speed: null } }))}>{language === "hi" ? "धीमा" : "Slow-mo"}</button>
+      </div>
+      {moleculeView && <MoleculeView reaction={reaction} progress={reactionProgress} language={language} />}
       {/* 1. TOP HEADER BAR */}
       <header className="experiment-hud-topbar">
         <div className="hud-title-cluster">
@@ -181,6 +206,10 @@ function ExperimentOverlay({
             <span className="info-icon">💡</span>
             <span>{explanationOpen ? translate(language, "Hide theory") : translate(language, "Scientific theory")}</span>
           </button>
+          <button type="button" className="hud-explanation-toggle hud-guide-toggle" onClick={() => {
+            setDetailsTab("guide");
+            if (!explanationOpen) onToggleExplanation();
+          }}>{language === "hi" ? "प्रयोग सूची" : "Experiment checklist"}</button>
 
           <button
             type="button"
@@ -284,7 +313,7 @@ function ExperimentOverlay({
           {reaction?.outcome?.remaining?.length > 0 && <p className="hud-excess-note"><b>{translate(language, "Left in excess:")}</b> {reaction.outcome.remaining.map((item) => `${item.chemical?.name || item.id} ≈ ${Number(item.grams).toFixed(2)} g`).join(" · ")}</p>}
         </section>
         <section><b>{translate(language, "What to notice")}</b><p>{observationSummary}</p></section>
-        <section><b>{translate(language, "Conditions & safety")}</b><p><strong>{language === "hi" ? "अभिक्रिया प्रकार:" : "Reaction type:"}</strong> {categoryLabel}</p><p><strong>{language === "hi" ? "आवश्यक मेज़:" : "Required station:"}</strong> {stationLabel}. {reaction?.conditions?.heatRequired ? `${translate(language, "Heating required")}. ` : ""}{reaction?.conditions?.catalyst ? `${translate(language, "Catalyst:")} ${reaction.conditions.catalyst}. ` : ""}{reaction?.hazardWarning ? (language === "hi" ? localizeScienceHindi(reaction.hazardWarning) : reaction.hazardWarning) : ""}</p><p className="hud-mass-caveat">{translate(language, "Product masses are estimates from the balanced equation and sample masses; real laboratory yield can vary.")}</p></section>
+        <section><b>{translate(language, "Conditions & safety")}</b><p><strong>{language === "hi" ? "अभिक्रिया प्रकार:" : "Reaction type:"}</strong> {categoryLabel}</p><p><strong>{language === "hi" ? "आवश्यक मेज़:" : "Required station:"}</strong> {stationLabel}. {reaction?.conditions?.heatRequired ? `${translate(language, "Heating required")}. ` : ""}{reaction?.conditions?.catalyst ? `${translate(language, "Catalyst:")} ${reaction.conditions.catalyst}. ` : ""}{safetyNote ? (language === "hi" ? localizeScienceHindi(safetyNote) : safetyNote) : ""}</p><p className="hud-mass-caveat">{translate(language, "Product masses are estimates from the balanced equation and sample masses; real laboratory yield can vary.")}</p></section>
       </aside>
 
       {/* 3. SCIENTIFIC THEORY & PRODUCTS DRAWER */}
@@ -296,6 +325,7 @@ function ExperimentOverlay({
           </div>
 
           <div className="drawer-tabs">
+            <button type="button" className={detailsTab === "guide" ? "active" : ""} onClick={() => setDetailsTab("guide")}>{language === "hi" ? "चेकलिस्ट" : "Checklist"}</button>
             <button
               type="button"
               className={detailsTab === "explanation" ? "active" : ""}
@@ -320,6 +350,29 @@ function ExperimentOverlay({
           </div>
 
           <div className="drawer-body">
+            {detailsTab === "guide" && (
+              <section className="drawer-section experiment-checklist">
+                <h4>{language === "hi" ? "प्रयोग मार्गदर्शिका" : "Experiment guide"}</h4>
+                <div className="guide-progress-line"><span style={{ width: `${Math.round(reactionProgress * 100)}%` }} /></div>
+                <small>{language === "hi" ? `चरण ${Math.min(5, Math.floor(reactionProgress * 5) + 1)} / 5` : `Step ${Math.min(5, Math.floor(reactionProgress * 5) + 1)} of 5`}</small>
+                <h5>{language === "hi" ? "उद्देश्य" : "Aim"}</h5>
+                <p>{reaction.chapter || reaction.name || translate(language, "Observe the reactants and identify the products formed.")}</p>
+                <h5>{language === "hi" ? "आवश्यक उपकरण" : "Apparatus required"}</h5>
+                <div className="guide-check-chips">{(config.apparatusList ?? []).map((item) => <span key={item}>{item.replaceAll("_", " ")}</span>)}</div>
+                <h5>{language === "hi" ? "रसायन" : "Chemicals"}</h5>
+                <div className="guide-check-chips">{samples.map((sample, index) => <span key={`${sample.id}-${index}`}>{sample.name || sample.id} {sample.formula ? `(${sample.formula})` : ""}</span>)}</div>
+                <h5>{language === "hi" ? "प्रक्रिया" : "Procedure"}</h5>
+                <ol>{(config.stages ?? []).map((stage, index) => {
+                  const complete = reactionProgress >= stage.threshold;
+                  const current = !complete && (index === 0 || reactionProgress >= config.stages[index - 1].threshold);
+                  return <li key={stage.id} className={complete ? "complete" : current ? "current" : ""}><i>{complete ? "✓" : index + 1}</i><span>{language === "hi" ? stage.labelHi : stage.label}</span></li>;
+                })}</ol>
+                <h5>{language === "hi" ? "प्रेक्षण और निष्कर्ष" : "Observations and conclusion"}</h5>
+                <p>{observationSummary}</p>
+                <p>{isComplete ? (reaction.explanation || explanationText) : (language === "hi" ? "अभिक्रिया पूरी होने पर परिणाम और निष्कर्ष यहाँ देखें।" : "The result and conclusion appear here when the simulation finishes.")}</p>
+                {safetyNote && <div className="safety-alert-box"><strong>⚠️ {translate(language, "Safety note")}</strong><p>{language === "hi" ? localizeScienceHindi(safetyNote) : safetyNote}</p></div>}
+              </section>
+            )}
             {detailsTab === "explanation" && (
               <section className="drawer-section">
                 <h4>{translate(language, "Reaction Mechanism")}</h4>
@@ -383,10 +436,10 @@ function ExperimentOverlay({
                 {reaction?.conditions?.catalyst && (
                   <p className="condition-note">⚡ <b>{translate(language, "Catalyst:")}</b> {reaction.conditions.catalyst}</p>
                 )}
-                {reaction?.hazardWarning && (
+                {safetyNote && (
                   <div className="safety-alert-box">
                     <strong>⚠️ {translate(language, "Safety & Laboratory Accuracy")}</strong>
-                    <p>{language === "hi" ? localizeScienceHindi(reaction.hazardWarning) : reaction.hazardWarning}</p>
+                    <p>{language === "hi" ? localizeScienceHindi(safetyNote) : safetyNote}</p>
                   </div>
                 )}
 

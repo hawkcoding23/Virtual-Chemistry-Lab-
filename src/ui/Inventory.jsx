@@ -4,7 +4,7 @@ function returnFocusToLab() {
   document.querySelector("canvas")?.focus({ preventScroll: true });
 }
 
-export default function Inventory({ chemicals, activeId, onSelect, onRemove, onClear, tableOpen }) {
+export default function Inventory({ chemicals, activeId, heldChemicalId = null, onSelect, onRemove, onClear, tableOpen }) {
   const { t } = useLanguage();
   return <aside className={`inventory ${chemicals.length ? "has-items" : "empty-inventory"} ${tableOpen ? "table-open" : ""}`} aria-live="polite">
     <div className="inventory-heading"><div><span>{t("INVENTORY")}</span><small>{chemicals.length}{t(" collected · select at reaction table")}</small></div>
@@ -13,6 +13,7 @@ export default function Inventory({ chemicals, activeId, onSelect, onRemove, onC
         requestAnimationFrame(returnFocusToLab);
       }}>{t("Clear")}</button>}
     </div>
+    {heldChemicalId && <p className="inventory-held-controls"><b>Holding:</b> {chemicals.find((chemical) => chemical.id === heldChemicalId)?.name ?? "sample"} · E switch · Q pour · F return</p>}
     {chemicals.length === 0 ? <p className="inventory-empty">{t("Click a labelled bottle to collect it.")}</p> : <div className="inventory-list">
       {chemicals.map((chemical, index) => <div key={chemical.id} className={`inventory-item ${activeId === chemical.id ? "active" : ""}`}>
         <button type="button" className="inventory-select" onClick={() => {

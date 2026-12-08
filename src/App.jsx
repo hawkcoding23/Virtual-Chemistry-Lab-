@@ -25,6 +25,7 @@ import { useReactionSimulation } from "./components/simulation/useReactionSimula
 import { getReactionStation } from "./components/simulation/simulationEngine";
 import { stationPosition } from "./data/labStations";
 import { useExperimentPreparation } from "./hooks/useExperimentPreparation";
+import { configureRenderer } from "./3d/renderer";
 import "./App.css";
 
 const StudyRoomPanel = lazy(() => import("./ui/StudyRoomPanel"));
@@ -174,6 +175,7 @@ export default function App() {
   const { language, setLanguage, t } = useLanguage();
   const [inventory, setInventory] = useState([]);
   const [activeId, setActiveId] = useState(null);
+  const [heldChemicalId, setHeldChemicalId] = useState(null);
   const [allChemicals, setAllChemicals] = useState({});
   const [shelfChemicals, setShelfChemicals] = useState({});
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
@@ -182,7 +184,24 @@ export default function App() {
   const [mass, setMass] = useState(5);
   const [activeStation, setActiveStation] = useState(null);
   const [tableHint, setTableHint] = useState("");
+  const [reactionTableMessage, setReactionTableMessage] = useState("");
   const [interactionPrompt, setInteractionPrompt] = useState(null);
+  const [hintLevel, setHintLevel] = useState(0);
+  const showContextHint = useCallback(() => {
+    const nextLevel = hintLevel === 1 ? 2 : 1;
+    setHintLevel(nextLevel);
+    const kind = interactionPrompt?.type;
+    const brief = interactionPrompt?.prompt || (inventory.length
+      ? (language === "hi" ? "केंद्रीय मेज़ पर नमूने चुनकर अभिक्रिया चलाएँ।" : "Select your samples at the central bench to run a reaction.")
+      : (language === "hi" ? "पहले सुरक्षा उपकरण पहनें, फिर रसायन एकत्र करें।" : "Wear the safety gear first, then collect chemicals."));
+    const detailed = kind === "safety-gear"
+      ? (language === "hi" ? "कोट, दस्ताने और चश्मा पहनें। उसके बाद ही बोतलों को संभालें।" : "Wear the coat, gloves, and goggles before handling any reagent bottles.")
+      : kind === "reaction-table"
+        ? (language === "hi" ? "चार तक नमूने चुनें; अभिक्रिया कार्ड से समीकरण और शर्तें जाँचकर Run reaction दबाएँ।" : "Choose up to four samples, check the reaction card for its equation and conditions, then select Run reaction.")
+        : (language === "hi" ? "केंद्रीय मेज़ पर जाएँ, नमूने और उपकरण चुनें, फिर सुरक्षा जानकारी पढ़कर अभिक्रिया चलाएँ।" : "Go to the central bench, choose samples and a recipe, then review its safety notes before running it.");
+    setTableHint(nextLevel === 2 ? detailed : brief);
+    window.setTimeout(() => setTableHint(""), 5200);
+  }, [hintLevel, interactionPrompt, inventory.length, language]);
   const [nearQuizSeat, setNearQuizSeat] = useState(false);
   const [quizSeated, setQuizSeated] = useState(false);
   const [standRequest, setStandRequest] = useState(0);
@@ -204,14 +223,13 @@ export default function App() {
   const [catalogReady, setCatalogReady] = useState(false);
   const [rendererReady, setRendererReady] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [qualitySuggestion, setQualitySuggestion] = useState(false);
+  const [brandCollapsed, setBrandCollapsed] = useState(false);
   const [graphicsQuality, setGraphicsQuality] = useState(() => {
     try {
       const saved = window.localStorage.getItem("chemistry-world-graphics");
-      if (saved) return saved;
-      const compactScreen = window.matchMedia("(max-width: 760px), (pointer: coarse)").matches;
-      const limitedCpu = (navigator.hardwareConcurrency || 8) <= 4;
-      const limitedMemory = (navigator.deviceMemory || 8) <= 4;
-      return compactScreen || limitedCpu || limitedMemory ? "low" : "medium";
+      if (["low", "medium", "high"].includes(saved)) return saved;
+      return "medium";
     } catch {
       return "medium";
     }
@@ -221,12 +239,18 @@ export default function App() {
 
   const handleSetGraphicsQuality = (level) => {
     setGraphicsQuality(level);
+    setQualitySuggestion(false);
     try {
       window.localStorage.setItem("chemistry-world-graphics", level);
     } catch {
       // Ignore
     }
   };
+  useEffect(() => {
+    const suggestLow = () => setQualitySuggestion(true);
+    window.addEventListener("chemistry-suggest-low-graphics", suggestLow);
+    return () => window.removeEventListener("chemistry-suggest-low-graphics", suggestLow);
+  }, []);
   const [companionEnabled, setCompanionEnabled] = useState(() => {
     try { return window.localStorage.getItem("chemistry-world-companion") !== "false"; } catch { return true; }
   });
@@ -250,10 +274,28 @@ export default function App() {
     window.requestAnimationFrame(() => document.querySelector("canvas")?.focus({ preventScroll: true }));
   }, []);
 
+  useEffect(() => {
+    const keyHint = (event) => {
+      if (event.code !== "KeyH" || event.repeat) return;
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(event.target.tagName))) return;
+      showContextHint();
+    };
+    const buttonHint = () => showContextHint();
+    window.addEventListener("keydown", keyHint);
+    window.addEventListener("chemistry-lab-hint", buttonHint);
+    return () => {
+      window.removeEventListener("keydown", keyHint);
+      window.removeEventListener("chemistry-lab-hint", buttonHint);
+    };
+  }, [showContextHint]);
+
   useEffect(() => () => Object.values(safetyGearTimers.current).forEach((timer) => window.clearTimeout(timer)), []);
 
   useEffect(() => {
     if (!reactionTableOpen) return undefined;
+    // The workstation is a DOM form layered over the 3D canvas. Always release
+    // pointer lock while it is open so browser clicks reach its real buttons.
+    if (document.pointerLockElement) document.exitPointerLock?.();
     const closeOnEscape = (event) => {
       if (event.key !== "Escape") return;
       event.stopPropagation();
@@ -474,6 +516,7 @@ export default function App() {
     const sample = { ...chemical, mass };
     setInventory((current) => [...current.filter((item) => item.id !== sample.id), sample]);
     setActiveId(chemical.id);
+    setHeldChemicalId(chemical.id);
   }, [mass, warnSafetyGearMissing]);
 
   const quickMatches = useMemo(() => {
@@ -502,7 +545,50 @@ export default function App() {
     setInventory((current) => current.filter((item) => item.id !== id));
     setBenchSelection((current) => current.filter((selectedId) => selectedId !== id));
     if (activeId === id) setActiveId(null);
+    if (heldChemicalId === id) setHeldChemicalId(null);
   };
+
+  const selectInventoryChemical = (id) => {
+    setActiveId(id);
+    setHeldChemicalId(id);
+  };
+  const toggleHeldChemical = () => {
+    setHeldChemicalId((current) => current ? null : activeId);
+  };
+
+  useEffect(() => {
+    const pourIntoBench = (event) => {
+      if (!heldChemicalId) return;
+      if (!nearTable) {
+        setTableHint("Move close to the central reaction bench to pour this sample into a slot.");
+        window.setTimeout(() => setTableHint(""), 3200);
+        return;
+      }
+      if (!event.detail?.lookingAtSurface) {
+        setTableHint("Aim down at the beaker or bench surface, then hold Q to pour.");
+        window.setTimeout(() => setTableHint(""), 3200);
+        return;
+      }
+      setBenchSelection((current) => current.includes(heldChemicalId)
+        ? current
+        : current.length < 4 ? [...current, heldChemicalId] : current);
+      setTableHint("Sample added to the reaction bench selection.");
+      window.setTimeout(() => setTableHint(""), 2600);
+    };
+    const returnHeldBottle = (event) => {
+      if (event.code !== "KeyF" || event.repeat || quizSeated || reactionTableOpen || !heldChemicalId) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
+      event.preventDefault();
+      removeChemical(heldChemicalId);
+    };
+    window.addEventListener("chemistry-lab-pour", pourIntoBench);
+    window.addEventListener("keydown", returnHeldBottle);
+    return () => {
+      window.removeEventListener("chemistry-lab-pour", pourIntoBench);
+      window.removeEventListener("keydown", returnHeldBottle);
+    };
+  }, [heldChemicalId, nearTable, quizSeated, reactionTableOpen, removeChemical]);
 
   const toggleBenchChemical = (id) => setBenchSelection((current) => {
     if (current.includes(id)) return current.filter((selectedId) => selectedId !== id);
@@ -519,6 +605,7 @@ export default function App() {
   };
 
   const runSelectedReaction = () => {
+    setReactionTableMessage("");
     const selected = benchSelection.map((id) => inventory.find((item) => item.id === id)).filter(Boolean);
     const selectedIds = selected.map((item) => item.id).sort();
     const reaction = stationReactions.find((candidate) =>
@@ -529,6 +616,7 @@ export default function App() {
       const guidance = knownReaction
         ? "This reaction is supported at the central bench. Check that the sample set matches the reaction card."
         : "These samples do not form a supported reaction in this lab.";
+      setReactionTableMessage(guidance);
       setTableHint(guidance);
       soundManager.playIncorrectSound();
       if (narrationEnabled && window.speechSynthesis) {
@@ -538,7 +626,7 @@ export default function App() {
         announcement.rate = 0.92;
         window.speechSynthesis.speak(announcement);
       }
-      window.setTimeout(() => setTableHint(""), 4800);
+      window.setTimeout(() => setReactionTableMessage(""), 4800);
       return;
     }
     let outcome = null;
@@ -557,7 +645,16 @@ export default function App() {
     }
   };
 
-  const mixAtTable = () => requestSafetyGear(runSelectedReaction);
+  const mixAtTable = () => {
+    const missingGear = Object.entries(safetyGearRef.current)
+      .filter(([, status]) => status !== "worn")
+      .map(([item]) => ({ coat: "lab coat", gloves: "gloves", goggles: "safety goggles" }[item]));
+    if (missingGear.length) {
+      setReactionTableMessage(`Wear: ${missingGear.join(", ")}`);
+      return;
+    }
+    runSelectedReaction();
+  };
 
   const simulation = useReactionSimulation(reactionResult, allChemicals);
   const openChemicalSearch = useCallback(() => {
@@ -587,6 +684,7 @@ export default function App() {
     setInventory([]);
     setBenchSelection([]);
     setActiveId(null);
+    setHeldChemicalId(null);
     setReactionResult(null);
   };
   const closeReactionResult = () => {
@@ -620,7 +718,8 @@ export default function App() {
     }
   };
 
-  const prepareCanvas = useCallback(() => {
+  const prepareCanvas = useCallback(({ gl }) => {
+    configureRenderer(gl);
     // Mark the renderer ready after its first paint so controls aren't left
     // disabled if a later scene asset takes time to load.
     requestAnimationFrame(() => setRendererReady(true));
@@ -644,6 +743,7 @@ export default function App() {
       : []);
     setActiveId(savedInventory.some((item) => item.id === profileToEnter?.activeChemicalId)
       ? profileToEnter.activeChemicalId : null);
+    setHeldChemicalId(null);
     setMass(restoredMass);
     soundManager.unlockAudio();
     soundManager.playWelcomeSound();
@@ -686,13 +786,13 @@ export default function App() {
         <>
           <Canvas
             tabIndex={0}
-            shadows={graphicsQuality === "high"}
+            shadows={graphicsQuality !== "low"}
             dpr={
               graphicsQuality === "low"
-                ? [0.6, 0.85]
+                ? [1, 1]
                 : graphicsQuality === "high"
-                ? [1.0, 1.5]
-                : [0.85, 1.1]
+                ? [1, 2]
+                : [1, 1.5]
             }
             gl={{
               antialias: graphicsQuality === "high",
@@ -700,7 +800,7 @@ export default function App() {
               alpha: false,
             }}
             fallback={<div className="lab-render-fallback" role="alert">{t("This browser could not start the 3D lab. Try reloading the page or enabling WebGL.")}</div>}
-            camera={{ position: [0, 1.7, 7], fov: 70 }} onCreated={prepareCanvas}>
+            camera={{ position: [0, 1.7, 7], fov: 70, near: 0.05, far: graphicsQuality === "low" ? 90 : graphicsQuality === "medium" ? 150 : 240 }} onCreated={prepareCanvas}>
             {isStorageRoom && (
               <StorageRoom
                 chemicals={classAllChemicals}
@@ -752,13 +852,13 @@ export default function App() {
         <>
           <Canvas
             tabIndex={0}
-            shadows={graphicsQuality === "high"}
+            shadows={graphicsQuality !== "low"}
             dpr={
               graphicsQuality === "low"
-                ? [0.6, 0.85]
+                ? [1, 1]
                 : graphicsQuality === "high"
-                ? [1.0, 1.5]
-                : [0.85, 1.1]
+                ? [1, 2]
+                : [1, 1.5]
             }
             gl={{
               antialias: graphicsQuality === "high",
@@ -766,9 +866,9 @@ export default function App() {
               alpha: false,
             }}
             fallback={<div className="lab-render-fallback" role="alert">{t("This browser could not start the 3D lab. Try reloading the page or enabling WebGL.")}</div>}
-            camera={{ position: [0, 1.7, 7], fov: 70 }} onCreated={prepareCanvas}>
-            <LabScene language={language} chemicals={classShelfChemicals} allChemicals={allChemicals} onSelectChemical={addChemical} safetyGear={safetyGear} onCollectSafetyGear={collectSafetyGear} activeId={activeId}
-              compatibleIds={compatibleIds} onNearTable={setActiveStation} reactionResult={reactionResult} simulationState={simulation}
+            camera={{ position: [0, 1.7, 7], fov: 70, near: 0.05, far: graphicsQuality === "low" ? 90 : graphicsQuality === "medium" ? 150 : 240 }} onCreated={prepareCanvas}>
+            <LabScene language={language} chemicals={classShelfChemicals} allChemicals={allChemicals} onSelectChemical={addChemical} inventoryChemicals={inventory} onSelectInventoryChemical={selectInventoryChemical} safetyGear={safetyGear} onCollectSafetyGear={collectSafetyGear} activeId={activeId} heldChemical={inventory.find((chemical) => chemical.id === heldChemicalId) ?? null} onToggleHeldChemical={toggleHeldChemical}
+              compatibleIds={compatibleIds} nearTable={nearTable} onNearTable={setActiveStation} reactionResult={reactionResult} simulationState={simulation}
               onNearQuizSeat={setNearQuizSeat} onSitQuizSeat={setQuizSeated} onInteractQuiz={openQuiz}
               onInteractChemicalDoor={() => setChemicalDoorOpen((open) => !open)} chemicalDoorOpen={chemicalDoorOpen}
               onInteractQuizDoor={() => setQuizDoorOpen((open) => !open)} quizDoorOpen={quizDoorOpen}
@@ -831,13 +931,13 @@ export default function App() {
   return <>
     <Canvas
       tabIndex={0}
-      shadows={graphicsQuality === "high"}
+      shadows={graphicsQuality !== "low"}
       dpr={
         graphicsQuality === "low"
-          ? [0.7, 0.95]
+          ? [1, 1]
           : graphicsQuality === "high"
-          ? [1.25, 2.0]
-          : [1.0, 1.3]
+          ? [1, 2]
+          : [1, 1.5]
       }
       gl={{
         antialias: graphicsQuality !== "low",
@@ -845,9 +945,9 @@ export default function App() {
         alpha: false,
       }}
       fallback={<div className="lab-render-fallback" role="alert">{t("This browser could not start the 3D lab. Try reloading the page or enabling WebGL.")}</div>}
-      camera={{ position: [0, 1.7, 7], fov: 70 }} onCreated={prepareCanvas}>
-      <LabScene language={language} chemicals={classShelfChemicals} allChemicals={allChemicals} onSelectChemical={addChemical} safetyGear={safetyGear} onCollectSafetyGear={collectSafetyGear} activeId={activeId}
-        compatibleIds={compatibleIds} onNearTable={setActiveStation} reactionResult={reactionResult} simulationState={simulation}
+      camera={{ position: [0, 1.7, 7], fov: 70, near: 0.05, far: graphicsQuality === "low" ? 90 : graphicsQuality === "medium" ? 150 : 240 }} onCreated={prepareCanvas}>
+      <LabScene language={language} chemicals={classShelfChemicals} allChemicals={allChemicals} onSelectChemical={addChemical} inventoryChemicals={inventory} onSelectInventoryChemical={selectInventoryChemical} safetyGear={safetyGear} onCollectSafetyGear={collectSafetyGear} activeId={activeId} heldChemical={inventory.find((chemical) => chemical.id === heldChemicalId) ?? null} onToggleHeldChemical={toggleHeldChemical}
+        compatibleIds={compatibleIds} nearTable={nearTable} onNearTable={setActiveStation} reactionResult={reactionResult} simulationState={simulation}
         onNearQuizSeat={setNearQuizSeat} onSitQuizSeat={setQuizSeated} onInteractQuiz={openQuiz}
         onInteractChemicalDoor={() => setChemicalDoorOpen((open) => !open)} chemicalDoorOpen={chemicalDoorOpen}
         onInteractQuizDoor={() => setQuizDoorOpen((open) => !open)} quizDoorOpen={quizDoorOpen}
@@ -918,7 +1018,7 @@ export default function App() {
           <div className="graphics-quality-options" role="radiogroup" aria-label="Graphics Quality">
             {[
               { id: "low", label: "LOW", desc: language === "hi" ? "तेज़ प्रदर्शन · कम प्रभाव" : "Smoother play · fewer effects" },
-              { id: "medium", label: "MED", desc: language === "hi" ? "संतुलित 3D" : "Balanced visuals & speed" },
+              { id: "medium", label: "MEDIUM", desc: language === "hi" ? "संतुलित 3D" : "Balanced visuals & speed" },
               { id: "high", label: "HIGH", desc: language === "hi" ? "अधिक विवरण · शैडो" : "More detail · shadows on" },
             ].map(({ id, label, desc }) => (
               <button
@@ -934,6 +1034,7 @@ export default function App() {
               </button>
             ))}
           </div>
+          {typeof navigator !== "undefined" && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) && <p className="graphics-mobile-hint">If this device feels slow, choose Low for smoother play.</p>}
         </div>
         <label className="lab-setting-row"><span><b>{t("Show lab interface")}</b><small>{t("U toggles the interface")}</small></span><input type="checkbox" checked={!uiHidden} onChange={(event) => { setUiHidden(!event.target.checked); if (!event.target.checked) setQuickSearchOpen(false); }} /></label>
         <label className="lab-setting-row"><span><b>{t("Robot lab companion")}</b><small>{t("Show tips while exploring")}</small></span><input type="checkbox" checked={companionEnabled} onChange={(event) => setCompanionEnabled(event.target.checked)} /></label>
@@ -959,6 +1060,11 @@ export default function App() {
         <p className="lab-settings-shortcut">{t("Shortcut")}: <kbd>L</kbd> {t("opens settings")}</p>
       </section>
     </div>}
+    {qualitySuggestion && graphicsQuality !== "low" && !settingsOpen && <aside className="graphics-suggest-toast" role="status">
+      <span>Performance is below 40 FPS. Switch to Low for smoother gameplay?</span>
+      <button type="button" onClick={() => handleSetGraphicsQuality("low")}>Switch to Low</button>
+      <button type="button" aria-label="Dismiss graphics suggestion" onClick={() => setQualitySuggestion(false)}>×</button>
+    </aside>}
     {profileDashboardOpen && !reactionTableOpen && <div className="profile-dashboard-backdrop" onMouseDown={(event) => {
       if (event.target === event.currentTarget) setProfileDashboardOpen(false);
     }}>
@@ -997,28 +1103,31 @@ export default function App() {
       </section>
     </div>}
     {!uiHidden && !reactionTableOpen && !reactionResult && !quizOpen && !quizSeated && <>
-      <header className="lab-brand">
-        <strong>{t("VIRTUAL CHEMISTRY LAB")}</strong>
-      <span>{profile ? (isAllClassesProfile(profile) ? `${t("All classes")} · ${t("Classes 9–12")}` : isExamProfile(profile) ? `${profile.studyTrack.toUpperCase()} · ${t("CLASSES 9–12")}` : `${t(`CLASS ${profile.classLevel}`)} · ${t("NCERT SIMULATIONS")}`) : t("CLASSES 9–12 · NCERT SIMULATIONS")}</span>
-        <button className="profile-lab-button" type="button" onClick={() => setProfileDashboardOpen(true)}>
-          <i className="profile-mini-avatar" />
-          {profile ? profileChoiceLabel(profile, t) : t("Guest profile")}
-        </button>
-        <button className="lab-language-toggle" type="button" onClick={() => setLanguage((current) => current === "en" ? "hi" : "en")} aria-label={t("Change language")}>
-          {language === "hi" ? "English" : "हिंदी"}
-        </button>
+      <header className={`lab-brand ${brandCollapsed ? "collapsed" : ""}`}>
+        <div className="lab-brand-heading"><strong>{t("VIRTUAL CHEMISTRY LAB")}</strong><button type="button" aria-label={brandCollapsed ? "Expand lab information" : "Collapse lab information"} aria-expanded={!brandCollapsed} onClick={() => setBrandCollapsed((value) => !value)}>{brandCollapsed ? "+" : "−"}</button></div>
+        {!brandCollapsed && <div className="lab-brand-details">
+          <span>{profile ? (isAllClassesProfile(profile) ? `${t("All classes")} · ${t("Classes 9–12")}` : isExamProfile(profile) ? `${profile.studyTrack.toUpperCase()} · ${t("CLASSES 9–12")}` : `${t(`CLASS ${profile.classLevel}`)} · ${t("NCERT SIMULATIONS")}`) : t("CLASSES 9–12 · NCERT SIMULATIONS")}</span>
+          <button className="profile-lab-button" type="button" onClick={() => setProfileDashboardOpen(true)}>
+            <i className="profile-mini-avatar" />
+            {profile ? profileChoiceLabel(profile, t) : t("Guest profile")}
+          </button>
+          <button className="lab-language-toggle" type="button" onClick={() => setLanguage((current) => current === "en" ? "hi" : "en")} aria-label={t("Change language")}>
+            {language === "hi" ? "English" : "हिंदी"}
+          </button>
+        </div>}
       </header>
       <div className="crosshair">+</div>
+      {!uiHidden && !reactionTableOpen && !reactionResult && <button type="button" className="lab-hint-button" onClick={() => window.dispatchEvent(new Event("chemistry-lab-hint"))} aria-label={language === "hi" ? "अगला संकेत दिखाएँ" : "Show next hint"}><kbd>H</kbd><span>{language === "hi" ? "संकेत" : "Hint"}</span></button>}
       {!reactionTableOpen && tableHint && <div className="table-guidance-toast" role="status">⚗ {tableHint}</div>}
       {!uiHidden && !reactionTableOpen && !reactionResult && interactionPrompt && <div className="lab-interaction-prompt" role="status"><kbd>{["reaction-table", "safety-gear"].includes(interactionPrompt.type) && window.matchMedia?.("(pointer: coarse)").matches ? "✋" : "E"}</kbd><span>{window.matchMedia?.("(pointer: coarse)").matches && interactionPrompt.type === "reaction-table" ? t("Aim here, then tap the hand button") : window.matchMedia?.("(pointer: coarse)").matches && interactionPrompt.type === "safety-gear" ? (language === "hi" ? "गियर लेने के लिए हाथ बटन दबाएँ" : "Tap the hand button to take it") : t(interactionPrompt.prompt)}</span></div>}
-      <Inventory chemicals={inventory} activeId={activeId} onSelect={setActiveId}
+      <Inventory chemicals={inventory} activeId={activeId} heldChemicalId={heldChemicalId} onSelect={selectInventoryChemical}
         onRemove={removeChemical} onClear={clearLab} tableOpen={nearTable} />
     </>}
     {nearTable && reactionTableOpen && !reactionResult && !quizOpen && !quizSeated && <div className="workstation-backdrop"><ReactionTable chemicals={inventory} allChemicals={classAllChemicals} selected={benchSelection}
       onCollectChemical={addChemical} onToggle={toggleBenchChemical} onMix={mixAtTable} onLoadRecipe={loadRecipe}
       onClose={closeReactionTable}
       sampleMass={mass} onSampleMassChange={(amount) => { setMass(amount); setInventory((current) => current.map((item) => ({ ...item, mass: amount }))); }}
-      reactions={stationReactions} safetyGearReady={Object.values(safetyGear).every((status) => status === "worn")} lockedClassLevel={hasBroadClassAccess(profile) ? null : (profile?.classLevel ?? null)} studyTrack={profile?.studyTrack ?? "ncert"} /></div>}
+      reactions={stationReactions} safetyGearReady={Object.values(safetyGear).every((status) => status === "worn")} actionMessage={reactionTableMessage} lockedClassLevel={hasBroadClassAccess(profile) ? null : (profile?.classLevel ?? null)} studyTrack={profile?.studyTrack ?? "ncert"} /></div>}
     {studyRoomOpen && <Suspense fallback={<div className="study-notes-loading" role="status">{t("Loading chapter notes…")}</div>}>
       <StudyRoomPanel initialClassLevel={isExamProfile(profile) ? 11 : (profile?.classLevel ?? 9)} track={profile?.studyTrack ?? "ncert"} onClose={() => setStudyRoomOpen(false)} />
     </Suspense>}

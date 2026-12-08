@@ -2360,5 +2360,65 @@ canvas { touch-action: none; }
   .safety-gear-status { top:max(10px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%); padding:5px 9px; gap:5px; }
   .safety-gear-status>span { display:none; }
 }
-.reaction-safety-reminder { margin:10px 0; padding:8px 10px; border:1px solid #c7a15d77; border-radius:8px; color:#f8dfae; background:#8b672633; font-size:11px; line-height:1.4; }
-.reaction-safety-reminder.ready { border-color:#71c9a577; color:#a5efd0; background:#26966c22; }
+.reaction-safety-reminder { margin:10px 0; padding:8px 10px; border:1px solid #b77912; border-left:4px solid #b45309; border-radius:8px; color:#392307; background:#fff0c2; font-size:11px; font-weight:600; line-height:1.4; }
+.reaction-safety-reminder.ready { border-color:#348668; border-left-color:#168255; color:#164333; background:#e1f4e9; }
+.reaction-action-message { margin:8px 0; padding:9px 11px; border:1px solid #bd7821; border-left:4px solid #b45309; border-radius:8px; color:#3b2508; background:#fff0c2; font-size:12px; font-weight:700; line-height:1.45; }
+
+.reaction-inspect-tools { position:absolute; z-index:4; top:112px; left:50%; display:flex; align-items:center; gap:6px; max-width:calc(100vw - 24px); padding:6px 8px; border:1px solid #75b9b055; border-radius:999px; color:#e8fbf5; background:#092a30d9; box-shadow:0 8px 24px #04131766; transform:translateX(-50%); font:600 10px Arial,sans-serif; }
+.reaction-inspect-tools button { min-height:28px; padding:5px 10px; border:1px solid #5faaa177; border-radius:999px; color:#dff9ef; background:#143d42; font:700 10px Arial,sans-serif; cursor:pointer; white-space:nowrap; }
+.reaction-inspect-tools button:hover { background:#1e5c59; }
+.reaction-inspect-tools span { padding:0 5px; color:#a7ded1; white-space:nowrap; }
+.molecule-view-panel { position:absolute; z-index:6; left:50%; top:50%; width:min(460px,calc(100vw - 28px)); padding:14px 18px 12px; border:1px solid #91d4c888; border-radius:16px; color:#e9f8f2; background:linear-gradient(150deg,#0b2732ee,#123d3deb); box-shadow:0 22px 64px #02090c99; transform:translate(-50%,-50%); font-family:Arial,sans-serif; text-align:center; pointer-events:none; }
+.molecule-view-panel>div { display:flex; flex-direction:column; gap:4px; text-align:left; }
+.molecule-view-panel small { color:#7ed8c2; font-size:9px; letter-spacing:.15em; }
+.molecule-view-panel strong { font-size:17px; }
+.molecule-view-panel svg { width:100%; height:150px; overflow:visible; }
+.molecule-view-panel svg text { fill:#d9eee8; font:700 11px Arial,sans-serif; }
+.molecule-unit { animation:molecule-appear .36s both; animation-delay:var(--molecule-delay); transform-origin:center; }
+.molecule-view-panel code { display:block; padding:8px 5px 0; border-top:1px solid #b2e8d32a; color:#a8e9d6; font:600 12px Arial,sans-serif; }
+@keyframes molecule-appear { from { opacity:0; transform:translateY(8px) scale(.82); } to { opacity:1; transform:translateY(0) scale(1); } }
+@media (max-width:760px) { .reaction-inspect-tools { top:auto; bottom:82px; flex-wrap:wrap; justify-content:center; border-radius:16px; } .reaction-inspect-tools span { width:100%; text-align:center; } .molecule-view-panel { top:47%; padding:11px 13px; } .molecule-view-panel svg { height:112px; } }
+.experiment-checklist h5 { margin:16px 0 6px; color:#93dcc7; font-size:11px; letter-spacing:.06em; text-transform:uppercase; }
+.experiment-checklist p { margin:6px 0; color:#d2e5df; font-size:12px; line-height:1.55; }
+.experiment-checklist>small { color:#8fb9ae; font-size:10px; }
+.guide-progress-line { height:5px; margin:10px 0 5px; overflow:hidden; border-radius:999px; background:#9ccac326; }
+.guide-progress-line span { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg,#54c9ad,#b3e5a8); transition:width .3s ease; }
+.guide-check-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.guide-check-chips span { padding:5px 8px; border:1px solid #8ecabd3d; border-radius:7px; color:#d7eee6; background:#57bda812; font-size:10px; text-transform:capitalize; }
+.experiment-checklist ol { display:grid; gap:6px; margin:8px 0; padding:0; list-style:none; }
+.experiment-checklist li { display:flex; align-items:center; gap:8px; color:#91aaa5; font-size:11px; }
+.experiment-checklist li i { display:grid; flex:0 0 20px; place-items:center; width:20px; height:20px; border:1px solid #89bab044; border-radius:50%; color:#9bbdb4; font-size:10px; font-style:normal; }
+.experiment-checklist li.current { color:#f4e8bf; }
+.experiment-checklist li.current i { border-color:#e5c473; color:#e5c473; }
+.experiment-checklist li.complete { color:#9de5c8; }
+.experiment-checklist li.complete i { border-color:#66c6a2; color:#79d4ae; }
+.lab-teacher-dialogue { width:210px; padding:9px 11px; border:1px solid #5a927daa; border-radius:10px; color:#244a41; background:#fbf7e9f2; box-shadow:0 7px 22px #12251d44; font:600 11px/1.45 Arial,sans-serif; text-align:center; }
+.lab-hint-button { position:fixed; z-index:28; top:74px; right:22px; display:flex; align-items:center; gap:7px; min-height:36px; padding:5px 11px; border:1px solid #6ea99b77; border-radius:999px; color:#d9f0e7; background:#103a3ee8; box-shadow:0 7px 20px #081a1a44; font:700 11px Arial,sans-serif; cursor:pointer; }
+.lab-hint-button kbd { display:grid; place-items:center; width:20px; height:20px; border:1px solid #a4d4c5; border-radius:5px; color:#f0f9f2; background:#275d5b; font:800 10px Arial,sans-serif; }
+.lab-hint-button:hover { background:#1e5551; }
+.experiment-hud-overlay.is-playing .hud-guide-toggle { display:flex !important; }
+@media (max-width:760px) { .lab-hint-button { top:max(60px,calc(env(safe-area-inset-top) + 52px)); right:max(10px,env(safe-area-inset-right)); bottom:auto; min-height:42px; padding:6px 12px; } }
+
+/* Safe-area HUD: readable at laptop and phone dimensions. */
+.lab-brand { width:min(250px,calc(100vw - 36px)); box-sizing:border-box; opacity:.76; transition:opacity .2s ease,width .2s ease; pointer-events:auto; }
+.lab-brand:hover,.lab-brand:focus-within { opacity:1; }
+.lab-brand.collapsed { width:max-content; min-width:0; padding:9px 11px; }
+.lab-brand-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.lab-brand-heading button { display:grid; width:22px; height:22px; place-items:center; padding:0; border:1px solid #9cbdb0; border-radius:50%; color:#315d53; background:#fffdf6; font:700 14px Arial,sans-serif; cursor:pointer; }
+.lab-brand-details { display:grid; gap:6px; }
+.lab-brand-details>span { line-height:1.3; }
+.inventory-held-controls { margin:8px 0; padding:7px 8px; border-left:3px solid #328d78; border-radius:5px; color:#26453e; background:#e5f3e9; font-size:10px; line-height:1.4; }
+.graphics-mobile-hint { margin:8px 0 0; color:#705b38; font-size:12px; line-height:1.45; }
+.graphics-suggest-toast { position:fixed; z-index:70; top:76px; right:20px; display:flex; max-width:min(460px,calc(100vw - 32px)); align-items:center; gap:10px; padding:12px 14px; border:1px solid #c89948; border-left:4px solid #b45309; border-radius:12px; color:#34230c; background:#fff3d0; box-shadow:0 12px 32px #17130e3b; font:600 12px/1.45 Arial,sans-serif; }
+.graphics-suggest-toast button { flex:0 0 auto; min-height:30px; padding:5px 9px; border:1px solid #9b6e24; border-radius:7px; color:#fff; background:#855b1d; font:700 11px Arial,sans-serif; cursor:pointer; }
+.graphics-suggest-toast button:last-child { min-width:28px; padding:3px; color:#43351e; background:transparent; }
+@media (max-width:760px) {
+  .inventory { top:auto !important; left:auto !important; right:max(10px,env(safe-area-inset-right)); bottom:max(10px,env(safe-area-inset-bottom)); width:min(280px,55vw); max-width:55vw; max-height:30vh; }
+  .inventory.table-open { top:auto; bottom:max(10px,env(safe-area-inset-bottom)); max-height:30vh; }
+  .inventory-mobile-symbols { max-width:100%; }
+  .graphics-suggest-toast { top:max(108px,calc(env(safe-area-inset-top) + 100px)); left:10px; right:10px; flex-wrap:wrap; }
+}
+@media (max-width:390px) {
+  .inventory { width:calc(100vw - 100px); max-width:calc(100vw - 100px); }
+  .inventory-held-controls { font-size:9px; }
+}

@@ -4,7 +4,7 @@ import { useLanguage } from "../i18n";
 const reactantIds = (reaction) => (reaction.reactants ?? []).map((item) =>
   (typeof item === "string" ? item : item.chemicalId)?.toLowerCase()).filter(Boolean);
 
-export default function ReactionTable({ chemicals, allChemicals, selected, onCollectChemical, onToggle, onMix, onLoadRecipe, onClose, reactions, sampleMass = 5, onSampleMassChange, safetyGearReady = false, lockedClassLevel = null, studyTrack = "ncert" }) {
+export default function ReactionTable({ chemicals, allChemicals, selected, onCollectChemical, onToggle, onMix, onLoadRecipe, onClose, reactions, sampleMass = 5, onSampleMassChange, safetyGearReady = false, actionMessage = "", lockedClassLevel = null, studyTrack = "ncert" }) {
   const { t } = useLanguage();
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [reactionClass, setReactionClass] = useState(lockedClassLevel == null ? "all" : String(lockedClassLevel));
@@ -43,6 +43,7 @@ export default function ReactionTable({ chemicals, allChemicals, selected, onCol
     <p className={"reaction-safety-reminder" + (safetyGearReady ? " ready" : "")}>{safetyGearReady
       ? (t("Safety gear is on. Work carefully and follow the experiment instructions."))
       : (t("Collect and wear the lab coat, gloves, and goggles from the entrance stand before running a reaction."))}</p>
+    {actionMessage && <p className="reaction-action-message" role="alert">⚠ {actionMessage}</p>}
     <div className="bench-slots">
       {[0, 1, 2, 3].map((index) => {
         const chemical = chemicals.find((item) => item.id === selected[index]);

@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, useState, useCallback, useEffect } from "react";
+import { lazy, memo, Suspense, useMemo, useRef, useState, useCallback, useEffect } from "react";
 import { createPortal, useFrame, useThree } from "@react-three/fiber";
 import { Text, Html } from "@react-three/drei";
 import Player from "./Player";
@@ -17,6 +17,12 @@ import { translate } from "../i18n";
 import { LAB_STATIONS } from "../data/labStations";
 import { getApparatusModel, getApparatusColor } from "./cinematic/EquipmentRoom";
 import { getAlmirahForChemical } from "../data/storageConfig";
+import QualityRenderer from "../3d/QualityRenderer";
+import ModelLoadingScreen from "../3d/ModelLoadingScreen";
+import LabLighting from "../3d/Lighting";
+import ReactionInspectCamera from "./simulation/ReactionInspectCamera";
+import LabPeople from "./LabPeople";
+import FirstPersonBody from "./FirstPersonBody";
 import * as THREE from "three";
 
 
@@ -31,6 +37,7 @@ const COLORS = {
   Oxides: "#f97316",
   Default: "#10b981",
 };
+const QualityPostProcessing = lazy(() => import("../3d/QualityPostProcessing"));
 
 function CollectingGearItem({ state, children }) {
   const item = useRef();
@@ -54,52 +61,32 @@ function SafetyGearStand({ gear = {}, onCollect, aimedGearId = null }) {
     payload={{ type: "safety-gear", itemId: id, label: id === "coat" ? "Lab coat" : id === "gloves" ? "Gloves" : "Safety goggles" }}
     onClick={(event) => { event.stopPropagation(); onCollect?.(id); }}
   />;
-  return <group position={[1.15, 0, 4.1]} rotation={[0, -0.22, 0]}>
-    {/* Grounded walnut base spanning the full rail width + freestanding feet */}
-    <mesh castShadow receiveShadow position={[0, 0.05, -0.02]}>
-      <boxGeometry args={[2.32, 0.1, 0.56]} />
-      <meshStandardMaterial color="#75543b" roughness={0.72} />
-    </mesh>
-    {[-1.02, 1.02].map((x) => (
-      <group key={`upright-${x}`} position={[x, 0, -0.12]}>
-        <mesh castShadow receiveShadow position={[0, 0.04, 0]}>
-          <boxGeometry args={[0.24, 0.08, 0.42]} />
-          <meshStandardMaterial color="#584f42" metalness={0.5} roughness={0.45} />
-        </mesh>
-        <mesh castShadow position={[0, 0.94, 0]}>
-          <cylinderGeometry args={[0.045, 0.055, 1.78, 12]} />
-          <meshStandardMaterial color="#786e5d" metalness={0.55} roughness={0.42} />
-        </mesh>
-        <mesh position={[0, 1.74, 0]}>
-          <cylinderGeometry args={[0.025, 0.025, 0.24, 8]} />
-          <meshStandardMaterial color="#8b806c" metalness={0.55} />
-        </mesh>
-      </group>
-    ))}
-    {/* Top horizontal hanger rail & hooks */}
-    <mesh castShadow position={[0, 1.83, -0.12]} rotation={[0, 0, Math.PI / 2]}>
-      <cylinderGeometry args={[0.035, 0.035, 2.36, 12]} />
-      <meshStandardMaterial color="#8b806c" metalness={0.58} roughness={0.4} />
-    </mesh>
-    <mesh position={[0, 2.09, -0.04]}>
-      <boxGeometry args={[1.9, 0.44, 0.05]} />
-      <meshStandardMaterial color="#f5eadb" roughness={0.6} />
-    </mesh>
-    <mesh position={[0, 2.29, -0.01]}>
-      <boxGeometry args={[1.9, 0.05, 0.03]} />
-      <meshStandardMaterial color="#2f7d6b" roughness={0.4} />
-    </mesh>
-    <Text position={[0, 2.15, 0.01]} fontSize={0.15} color="#245348" anchorX="center" anchorY="middle">LAB SAFETY</Text>
-    <Text position={[0, 1.98, 0.01]} fontSize={0.072} color="#604b36" anchorX="center" anchorY="middle">TAKE BEFORE HANDLING CHEMICALS</Text>
+  return <group position={[5.25, 0, 14.18]} rotation={[0, Math.PI, 0]}>
+    {/* Wall-mounted walnut rail beside the entrance, kept clear of the aisle. */}
+    <mesh castShadow position={[0, 1.15, -0.1]}><boxGeometry args={[2.4, 2.3, 0.16]} /><meshStandardMaterial color="#795334" roughness={0.65} /></mesh>
+    <mesh position={[0, 1.15, 0.0]}><boxGeometry args={[2.12, 2.04, 0.035]} /><meshStandardMaterial color="#efe4d5" roughness={0.88} /></mesh>
+    <mesh castShadow position={[0, 2.32, 0.09]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.035, 0.035, 2.2, 12]} /><meshStandardMaterial color="#9b7a53" metalness={0.55} roughness={0.38} /></mesh>
+    {[-0.78, 0, 0.78].map((x) => <group key={`hook-${x}`} position={[x, 2.23, 0.1]}>
+      <mesh position={[0, -0.08, 0]}><cylinderGeometry args={[0.018, 0.018, 0.16, 8]} /><meshStandardMaterial color="#a88962" metalness={0.62} roughness={0.32} /></mesh>
+      <mesh position={[0, -0.16, 0.035]} rotation={[0, 0, Math.PI / 2]}><torusGeometry args={[0.055, 0.014, 6, 12, Math.PI]} /><meshStandardMaterial color="#a88962" metalness={0.62} roughness={0.32} /></mesh>
+    </group>)}
+    <mesh position={[0, 2.7, 0.03]}><boxGeometry args={[2.1, 0.45, 0.045]} /><meshStandardMaterial color="#f5eadb" roughness={0.65} /></mesh>
+    <mesh position={[0, 2.9, 0.06]}><boxGeometry args={[2.1, 0.05, 0.025]} /><meshStandardMaterial color="#2f7d6b" roughness={0.4} /></mesh>
+    <Text position={[0, 2.78, 0.07]} fontSize={0.14} color="#245348" anchorX="center" anchorY="middle">LAB SAFETY</Text>
+    <Text position={[0, 2.62, 0.07]} fontSize={0.064} color="#604b36" anchorX="center" anchorY="middle">TAKE BEFORE HANDLING CHEMICALS</Text>
     {gear.coat !== "worn" ? <CollectingGearItem state={gear.coat}>
-      <mesh position={[-0.72, 1.35, 0.28]}><boxGeometry args={[0.52, 0.68, 0.09]} /><meshStandardMaterial color="#f6f4e9" roughness={0.82} emissive={aimedGearId === "coat" ? "#45b89d" : "#000000"} emissiveIntensity={aimedGearId === "coat" ? 0.35 : 0} /></mesh>
-      <mesh position={[-0.72, 1.72, 0.28]}><boxGeometry args={[0.3, 0.08, 0.09]} /><meshStandardMaterial color="#e8e2d4" /></mesh>
-      <mesh position={[-1.03, 1.39, 0.28]} rotation={[0, 0, -0.28]}><boxGeometry args={[0.15, 0.52, 0.09]} /><meshStandardMaterial color="#f6f4e9" roughness={0.82} emissive={aimedGearId === "coat" ? "#45b89d" : "#000000"} emissiveIntensity={aimedGearId === "coat" ? 0.35 : 0} /></mesh>
-      <mesh position={[-0.41, 1.39, 0.28]} rotation={[0, 0, 0.28]}><boxGeometry args={[0.15, 0.52, 0.09]} /><meshStandardMaterial color="#f6f4e9" roughness={0.82} emissive={aimedGearId === "coat" ? "#45b89d" : "#000000"} emissiveIntensity={aimedGearId === "coat" ? 0.35 : 0} /></mesh>
-      <mesh position={[-0.72, 1.78, 0.24]}><cylinderGeometry args={[0.13, 0.13, 0.045, 8]} /><meshStandardMaterial color="#9a7955" /></mesh>
-      {itemSurface("coat", -0.72, 1.39, 0.82, 1.0)}
-    </CollectingGearItem> : <Text position={[-0.72, 1.31, 0.38]} fontSize={0.1} color="#2c7b67" anchorX="center">COAT ✓</Text>}
+      <mesh castShadow position={[-0.68, 1.34, 0.23]}><capsuleGeometry args={[0.23, 0.42, 5, 10]} /><meshStandardMaterial color="#f6f4e9" roughness={0.78} emissive={aimedGearId === "coat" ? "#45b89d" : "#000000"} emissiveIntensity={aimedGearId === "coat" ? 0.25 : 0} /></mesh>
+      {[-1, 1].map((side) => <mesh key={`coat-sleeve-${side}`} castShadow position={[-0.68 + side * 0.34, 1.35, 0.22]} rotation={[0, 0, side * 0.2]}><capsuleGeometry args={[0.075, 0.43, 4, 8]} /><meshStandardMaterial color="#f6f4e9" roughness={0.78} emissive={aimedGearId === "coat" ? "#45b89d" : "#000000"} emissiveIntensity={aimedGearId === "coat" ? 0.25 : 0} /></mesh>)}
+      {/* Small wooden hanger, collar, lapels, pockets, and buttons give the coat a clear silhouette. */}
+      <mesh position={[-0.68, 1.83, 0.22]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.018, 0.018, 0.42, 8]} /><meshStandardMaterial color="#9a7955" roughness={0.58} /></mesh>
+      <mesh position={[-0.68, 1.94, 0.22]}><torusGeometry args={[0.055, 0.012, 6, 12, Math.PI]} /><meshStandardMaterial color="#9a7955" metalness={0.3} /></mesh>
+      {[-1, 1].map((side) => <mesh key={`lapel-${side}`} position={[-0.68 + side * 0.09, 1.5, 0.44]} rotation={[0, 0, side * 0.22]}><boxGeometry args={[0.11, 0.28, 0.018]} /><meshStandardMaterial color="#fffdf3" roughness={0.8} /></mesh>)}
+      {[-1, 1].map((side) => <mesh key={`pocket-${side}`} position={[-0.68 + side * 0.14, 1.14, 0.44]}><boxGeometry args={[0.13, 0.15, 0.02]} /><meshStandardMaterial color="#e8e8dc" roughness={0.82} /></mesh>)}
+      {[1.48, 1.36, 1.24].map((y) => <mesh key={`coat-button-${y}`} position={[-0.68, y, 0.46]}><sphereGeometry args={[0.018, 8, 6]} /><meshStandardMaterial color="#9a7955" metalness={0.25} /></mesh>)}
+      {itemSurface("coat", -0.68, 1.35, 0.82, 0.96)}
+    </CollectingGearItem> : null}
     {gear.goggles !== "worn" ? <CollectingGearItem state={gear.goggles}>
+      <mesh castShadow position={[0.2, 1.28, 0.34]}><boxGeometry args={[0.94, 0.07, 0.42]} /><meshStandardMaterial color="#9a7955" roughness={0.62} /></mesh>
       <mesh position={[0.02, 1.55, 0.36]}><torusGeometry args={[0.16, 0.035, 8, 24]} /><meshStandardMaterial color="#594c3b" roughness={0.35} emissive={aimedGearId === "goggles" ? "#45b89d" : "#000000"} emissiveIntensity={aimedGearId === "goggles" ? 0.45 : 0} /></mesh>
       <mesh position={[0.38, 1.55, 0.36]}><torusGeometry args={[0.16, 0.035, 8, 24]} /><meshStandardMaterial color="#594c3b" roughness={0.35} emissive={aimedGearId === "goggles" ? "#45b89d" : "#000000"} emissiveIntensity={aimedGearId === "goggles" ? 0.45 : 0} /></mesh>
       <mesh position={[0.2, 1.55, 0.36]}><boxGeometry args={[0.12, 0.035, 0.035]} /><meshStandardMaterial color="#594c3b" /></mesh>
@@ -107,22 +94,28 @@ function SafetyGearStand({ gear = {}, onCollect, aimedGearId = null }) {
       <mesh position={[0.38, 1.55, 0.34]}><circleGeometry args={[0.12, 20]} /><meshPhysicalMaterial color="#9bd4d8" transparent opacity={0.45} roughness={0.12} /></mesh>
       <mesh position={[0.2, 1.78, -0.12]}><torusGeometry args={[0.15, 0.018, 6, 24]} /><meshStandardMaterial color="#81715a" /></mesh>
       {itemSurface("goggles", 0.2, 1.55, 0.62, 0.48)}
-    </CollectingGearItem> : <Text position={[0.2, 1.24, 0.38]} fontSize={0.1} color="#2c7b67" anchorX="center">GOGGLES ✓</Text>}
+    </CollectingGearItem> : null}
     {gear.gloves !== "worn" ? <CollectingGearItem state={gear.gloves}>
-      {[0.72, 1.0].map((x, i) => <group key={x} position={[x, 1.34, 0.31]} rotation={[0, 0, i ? 0.12 : -0.12]}>
-        <mesh><boxGeometry args={[0.18, 0.25, 0.09]} /><meshStandardMaterial color="#3bb2d0" roughness={0.62} emissive={aimedGearId === "gloves" ? "#67e5db" : "#000000"} emissiveIntensity={aimedGearId === "gloves" ? 0.45 : 0} /></mesh>
-        {[0.105, 0.035, -0.035, -0.105].map((offset) => <mesh key={offset} position={[offset, 0.17, 0]}><capsuleGeometry args={[0.022, 0.12, 3, 6]} /><meshStandardMaterial color="#4ac4e0" roughness={0.62} emissive={aimedGearId === "gloves" ? "#67e5db" : "#000000"} emissiveIntensity={aimedGearId === "gloves" ? 0.45 : 0} /></mesh>)}
-        <mesh position={[-0.14, -0.02, 0]} rotation={[0, 0, -0.6]}><capsuleGeometry args={[0.025, 0.1, 3, 6]} /><meshStandardMaterial color="#4ac4e0" roughness={0.62} /></mesh>
+      <mesh castShadow position={[0.93, 1.25, 0.3]}><boxGeometry args={[0.62, 0.42, 0.36]} /><meshStandardMaterial color="#e5e9df" roughness={0.82} /></mesh>
+      <mesh position={[0.93, 1.48, 0.3]}><boxGeometry args={[0.62, 0.06, 0.36]} /><meshStandardMaterial color="#c7d3c9" roughness={0.7} /></mesh>
+      {[0.72, 1.08].map((x, i) => <group key={x} position={[x, 1.38, 0.52]} rotation={[0, 0, i ? 0.12 : -0.12]}>
+        <mesh><capsuleGeometry args={[0.09, 0.18, 4, 8]} /><meshPhysicalMaterial color="#46b9d2" roughness={0.34} clearcoat={0.35} emissive={aimedGearId === "gloves" ? "#67e5db" : "#000000"} emissiveIntensity={aimedGearId === "gloves" ? 0.35 : 0} /></mesh>
+        {[-0.075, -0.025, 0.025, 0.075].map((offset) => <mesh key={offset} position={[offset, 0.16, 0]}><capsuleGeometry args={[0.018, 0.12, 4, 7]} /><meshPhysicalMaterial color="#63cce0" roughness={0.34} clearcoat={0.3} /></mesh>)}
+        <mesh position={[-0.105, -0.01, 0.02]} rotation={[0, 0, -0.62]}><capsuleGeometry args={[0.02, 0.1, 4, 7]} /><meshPhysicalMaterial color="#63cce0" roughness={0.34} clearcoat={0.3} /></mesh>
       </group>)}
-      {itemSurface("gloves", 0.86, 1.37, 0.62, 0.56)}
-    </CollectingGearItem> : <Text position={[0.86, 1.02, 0.38]} fontSize={0.1} color="#2c7b67" anchorX="center">GLOVES ✓</Text>}
+      {itemSurface("gloves", 0.93, 1.34, 0.78, 0.72)}
+    </CollectingGearItem> : null}
   </group>;
 }
 
-function GlovedPickupHand({ enabled, coatWorn = false, hidden = false }) {
+function GlovedPickupHand({ enabled, coatWorn = false, hidden = false, heldChemical = null, quality = "medium" }) {
   const hand = useRef();
+  const heldBottle = useRef();
   const elapsed = useRef(1);
   const fingerGroups = useRef([]);
+  const bottleYaw = useRef(0);
+  const isPouring = useRef(false);
+  const [pouring, setPouring] = useState(false);
   const { camera } = useThree();
   useEffect(() => {
     if (!enabled) return undefined;
@@ -132,6 +125,28 @@ function GlovedPickupHand({ enabled, coatWorn = false, hidden = false }) {
     window.addEventListener("chemistry-character-action", pickup);
     return () => window.removeEventListener("chemistry-character-action", pickup);
   }, [enabled]);
+  useEffect(() => {
+    if (!enabled || !heldChemical) return undefined;
+    const down = (event) => {
+      if (event.repeat) return;
+      if (event.code === "KeyR") bottleYaw.current += Math.PI / 4;
+      if (event.code === "KeyQ") {
+        isPouring.current = true;
+        setPouring(true);
+        window.dispatchEvent(new CustomEvent("chemistry-lab-pour", { detail: { lookingAtSurface: camera.rotation.x < -0.48 } }));
+        event.preventDefault();
+      }
+    };
+    const up = (event) => { if (event.code === "KeyQ") { isPouring.current = false; setPouring(false); } };
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    return () => {
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
+      isPouring.current = false;
+      setPouring(false);
+    };
+  }, [enabled, heldChemical?.id]);
   useFrame((_, delta) => {
     if (!enabled || !hand.current) return;
     const reduceMotion = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -145,12 +160,16 @@ function GlovedPickupHand({ enabled, coatWorn = false, hidden = false }) {
       ? Math.sin(((progress - 0.38) / 0.28) * Math.PI)
       : 0;
     const narrowViewport = typeof window !== "undefined" && window.innerWidth < 540;
-    hand.current.visible = !hidden && !narrowViewport;
+    hand.current.visible = !hidden && (!narrowViewport || Boolean(heldChemical));
     hand.current.position.set(0.62 - reach * 0.42, -0.49 + reach * 0.26, -0.96 + reach * 0.14);
     hand.current.rotation.set(0.22 - reach * 0.14, -0.22 + reach * 0.26, -0.24 + reach * 0.36);
     fingerGroups.current.forEach((finger) => {
       if (finger) finger.rotation.x = grasp * 0.78;
     });
+    if (heldBottle.current) {
+      heldBottle.current.rotation.y = THREE.MathUtils.damp(heldBottle.current.rotation.y, bottleYaw.current, 10, delta);
+      heldBottle.current.rotation.x = THREE.MathUtils.damp(heldBottle.current.rotation.x, isPouring.current ? -0.95 : 0.08, 8, delta);
+    }
   });
   if (!enabled) return null;
   return createPortal(<group ref={hand} scale={0.7}>
@@ -160,10 +179,23 @@ function GlovedPickupHand({ enabled, coatWorn = false, hidden = false }) {
         <meshStandardMaterial color="#f6f4e9" roughness={0.85} />
       </mesh>
     )}
-    <mesh position={[0, -0.1, 0]} rotation={[0.08, 0, 0.28]}><capsuleGeometry args={[0.11, 0.44, 5, 10]} /><meshStandardMaterial color="#2c7ea1" roughness={0.68} /></mesh>
-    <mesh position={[0, 0.13, -0.02]} rotation={[0.08, 0, 0.15]}><boxGeometry args={[0.3, 0.3, 0.14]} /><meshStandardMaterial color="#3cb5d6" roughness={0.62} /></mesh>
-    {[-0.12, -0.04, 0.04, 0.12].map((x, index) => <group key={x} ref={(node) => { fingerGroups.current[index] = node; }} position={[x, 0.34, -0.035]} rotation={[0, 0, x * -0.9]}><mesh><capsuleGeometry args={[0.037, 0.2, 4, 8]} /><meshStandardMaterial color="#4ac4e4" roughness={0.62} /></mesh></group>)}
-    <mesh position={[-0.2, 0.12, -0.02]} rotation={[0, 0, -0.75]}><capsuleGeometry args={[0.04, 0.18, 4, 8]} /><meshStandardMaterial color="#4ac4e4" roughness={0.62} /></mesh>
+    <mesh position={[-0.03, -0.1, 0]} rotation={[0.08, 0, 0.28]}><capsuleGeometry args={[0.105, 0.42, 6, 10]} /><meshStandardMaterial color={coatWorn ? "#f4f2e8" : "#397f9e"} roughness={0.72} /></mesh>
+    {coatWorn && <mesh position={[-0.03, 0.12, 0.005]} rotation={[0.08, 0, 0.28]}><cylinderGeometry args={[0.11, 0.115, 0.065, 14]} /><meshStandardMaterial color="#d8ddd5" roughness={0.78} /></mesh>}
+    <mesh position={[0, 0.13, -0.02]} rotation={[0.08, 0, 0.15]}><capsuleGeometry args={[0.105, 0.19, 6, 10]} /><meshPhysicalMaterial color="#7acde0" roughness={0.36} clearcoat={0.25} /></mesh>
+    {[-0.12, -0.06, 0, 0.06, 0.12].map((x, index) => <group key={x} ref={(node) => { fingerGroups.current[index] = node; }} position={[x, 0.3 - Math.abs(x) * 0.25, -0.035]} rotation={[0, 0, x * -0.9]}><mesh><capsuleGeometry args={[0.027, 0.14, 5, 8]} /><meshPhysicalMaterial color="#75cfe1" roughness={0.35} clearcoat={0.28} /></mesh></group>)}
+    <mesh position={[-0.18, 0.11, -0.015]} rotation={[0, 0, -0.75]}><capsuleGeometry args={[0.03, 0.12, 5, 8]} /><meshPhysicalMaterial color="#75cfe1" roughness={0.35} clearcoat={0.28} /></mesh>
+    {heldChemical && <group ref={heldBottle} position={[0.02, 0.48, 0.055]} rotation={[0.08, 0.08, -0.08]}>
+      {/* The sample rests against the palm while the gloved fingers close around it. */}
+      <mesh castShadow position={[0, 0.02, 0]}><cylinderGeometry args={[0.125, 0.15, 0.42, 20]} />{quality === "low"
+        ? <meshStandardMaterial color="#d9f1f2" roughness={0.32} transparent opacity={0.58} />
+        : <meshPhysicalMaterial color="#e7f7f8" roughness={0.12} transmission={quality === "high" ? 0.38 : 0.18} thickness={0.035} ior={1.5} clearcoat={quality === "high" ? 0.8 : 0.2} transparent opacity={0.72} />}</mesh>
+      <mesh position={[0, -0.1, 0]}><cylinderGeometry args={[0.128, 0.15, 0.2, 20]} /><meshStandardMaterial color={heldChemical.color || "#6ac5d5"} roughness={0.22} transparent opacity={0.8} /></mesh>
+      <mesh position={[0, 0.255, 0]}><cylinderGeometry args={[0.058, 0.068, 0.1, 16]} /><meshStandardMaterial color="#d7e0e2" metalness={0.12} roughness={0.36} /></mesh>
+      <mesh position={[0, 0.32, 0]}><cylinderGeometry args={[0.075, 0.075, 0.055, 16]} /><meshStandardMaterial color="#263943" roughness={0.68} /></mesh>
+      <mesh position={[0, 0.015, 0.126]}><boxGeometry args={[0.19, 0.12, 0.008]} /><meshStandardMaterial color="#fbfaf0" roughness={0.88} /></mesh>
+      <Text position={[0, 0.025, 0.132]} fontSize={0.047} color="#193c3d" anchorX="center" anchorY="middle" maxWidth={0.18}>{heldChemical.formula || heldChemical.name}</Text>
+      {pouring && <mesh position={[0, -0.28, 0]}><cylinderGeometry args={[0.012, 0.022, 0.3, 8]} /><meshBasicMaterial color={heldChemical.color || "#67cce0"} transparent opacity={0.78} /></mesh>}
+    </group>}
   </group>, camera);
 }
 const reactionChemicalIds = (reaction) => [...(reaction.reactants ?? []), ...(reaction.products ?? [])]
@@ -369,31 +401,31 @@ function RoomShell() {
     {/* Main Lab Floor */}
     <mesh receiveShadow position={[0, -0.05, 0]}>
       <boxGeometry args={[40, 0.1, 30]} />
-      <meshStandardMaterial color="#dfd8ce" roughness={0.84} />
+      <meshStandardMaterial color="#ccc4b7" roughness={0.9} />
     </mesh>
     {Array.from({ length: 28 }, (_, index) => <mesh key={`floor-x-${index}`} position={[-20 + index * 1.5, 0.01, 0]}>
-      <boxGeometry args={[0.018, 0.01, 30]} /><meshStandardMaterial color="#bdb3a5" />
+      <boxGeometry args={[0.025, 0.01, 30]} /><meshStandardMaterial color="#9f9587" />
     </mesh>)}
     {Array.from({ length: 21 }, (_, index) => <mesh key={`floor-z-${index}`} position={[0, 0.012, -15 + index * 1.5]}>
-      <boxGeometry args={[40, 0.01, 0.018]} /><meshStandardMaterial color="#bdb3a5" />
+      <boxGeometry args={[40, 0.01, 0.025]} /><meshStandardMaterial color="#9f9587" />
     </mesh>)}
 
     {/* Quiz Room Floor */}
-    <mesh receiveShadow position={[27.55, -0.05, 0]}><boxGeometry args={[15.1, 0.1, 16.4]} /><meshStandardMaterial color="#dfd8ce" roughness={0.82} /></mesh>
+    <mesh receiveShadow position={[27.55, -0.05, 0]}><boxGeometry args={[15.1, 0.1, 16.4]} /><meshStandardMaterial color="#ccc4b7" roughness={0.9} /></mesh>
     {Array.from({ length: 10 }, (_, index) => <mesh key={`quiz-floor-x-${index}`} position={[20.8 + index * 1.5, 0.012, 0]}>
-      <boxGeometry args={[0.018, 0.01, 16.4]} /><meshStandardMaterial color="#bdb3a5" />
+      <boxGeometry args={[0.025, 0.01, 16.4]} /><meshStandardMaterial color="#9f9587" />
     </mesh>)}
     {Array.from({ length: 11 }, (_, index) => <mesh key={`quiz-floor-z-${index}`} position={[27.55, 0.014, -7.5 + index * 1.5]}>
-      <boxGeometry args={[15.1, 0.01, 0.018]} /><meshStandardMaterial color="#bdb3a5" />
+      <boxGeometry args={[15.1, 0.01, 0.025]} /><meshStandardMaterial color="#9f9587" />
     </mesh>)}
 
     {/* Enlarged Chemical Store Room Floor (West Wing) */}
-    <mesh receiveShadow position={[-30.05, -0.05, 0]}><boxGeometry args={[20.1, 0.1, 16.4]} /><meshStandardMaterial color="#dfd8ce" roughness={0.78} /></mesh>
+    <mesh receiveShadow position={[-30.05, -0.05, 0]}><boxGeometry args={[20.1, 0.1, 16.4]} /><meshStandardMaterial color="#ccc4b7" roughness={0.9} /></mesh>
     {Array.from({ length: 14 }, (_, index) => <mesh key={`chem-floor-x-${index}`} position={[-20.5 - index * 1.5, 0.012, 0]}>
-      <boxGeometry args={[0.018, 0.01, 16.4]} /><meshStandardMaterial color="#bdb3a5" />
+      <boxGeometry args={[0.025, 0.01, 16.4]} /><meshStandardMaterial color="#9f9587" />
     </mesh>)}
     {Array.from({ length: 11 }, (_, index) => <mesh key={`chem-floor-z-${index}`} position={[-30.05, 0.014, -7.5 + index * 1.5]}>
-      <boxGeometry args={[20.1, 0.01, 0.018]} /><meshStandardMaterial color="#bdb3a5" />
+      <boxGeometry args={[20.1, 0.01, 0.025]} /><meshStandardMaterial color="#9f9587" />
     </mesh>)}
 
     {/* West Wall of Main Lab (with 4.24m doorway to Chemical Store Room) */}
@@ -499,12 +531,17 @@ function LabScene({
     language = "en",
     chemicals = {},
     allChemicals = {},
+    inventoryChemicals = [],
+    onSelectInventoryChemical,
     onSelectChemical,
     safetyGear = { coat: false, gloves: false, goggles: false },
     onCollectSafetyGear,
     activeId,
+    heldChemical,
+    onToggleHeldChemical,
     compatibleIds,
     onNearTable,
+    nearTable = false,
     onNearQuizSeat,
     onSitQuizSeat,
     onInteractQuiz,
@@ -583,6 +620,9 @@ function LabScene({
 
   const obstacles = useMemo(() => [
     ...LAB_STATIONS.map((station) => ({ x: station.x, z: station.z, halfX: 7.15, halfZ: 1.65 })),
+    // Keep the classroom desks solid while leaving the nearby approach clear
+    // enough for the E-to-sit interaction and the existing seat snap.
+    ...QUIZ_SEATS.map((seat) => ({ x: seat.x, z: seat.z, halfX: 0.48, halfZ: 0.48 })),
 
     // Keep the main lab's complete front and rear wall planes solid. In
     // particular, the rear wall had no collider and the old player Z limit
@@ -612,8 +652,8 @@ function LabScene({
     // Chemical room central dispensing island
     { x: -30.05, z: 0, halfX: 1.7, halfZ: 1.0 },
 
-    // Safety-clothing rail beside the main-lab entrance (collider stays behind front interaction surfaces).
-    { x: 1.15, z: 4.1, halfX: 1.15, halfZ: 0.34 },
+    // Wall-mounted safety rack beside the entrance, clear of the central aisle.
+    { x: 5.25, z: 14.05, halfX: 1.25, halfZ: 0.3 },
 
     // Main lab fixtures
     { x: -3, z: 3, halfX: 0.36, halfZ: 0.36 },
@@ -633,7 +673,14 @@ function LabScene({
   ], [cabinetPositions, chemicalDoorOpen, quizDoorOpen]);
 
   return <>
-    <ambientLight intensity={1.0} /><hemisphereLight args={["#f5fbff", "#a4bbc4", 0.85]} /><directionalLight position={[-6, 12, 5]} color="#f5fbff" intensity={1.2} />
+    <QualityRenderer quality={graphicsQuality} />
+    <ModelLoadingScreen />
+    {graphicsQuality !== "low" && <Suspense fallback={null}><QualityPostProcessing
+      quality={graphicsQuality}
+      bloom={Boolean(reactionResult?.gameEffect?.glow || reactionResult?.observations?.lightProduced)}
+      nearBench={nearTable}
+    /></Suspense>}
+    <LabLighting quality={graphicsQuality} />
     <RoomShell />
     {[-12, 0, 12].flatMap((x) => [-7, 0, 7].map((z) => [x, z]))
       .filter(([x, z]) => x !== 0 || z !== 0).map(([x, z]) => (
@@ -690,8 +737,12 @@ function LabScene({
       />
     )}
     <Stool position={[-3,0,3]} /><Stool position={[3,0,3]} /><Skeleton position={[0,0,-4]} rotation={[0,0.78,0]} />
-    <LabFixtures language={language} onTheorySelect={onTheorySelect} /><Door language={language} /><Player enabled={controlsEnabled} movementLocked={movementLocked} onNearTable={onNearTable} onNearQuizSeat={onNearQuizSeat} onSitQuizSeat={onSitQuizSeat} onInteractQuiz={onInteractQuiz} onInteractChemicalDoor={onInteractChemicalDoor} onInteractQuizDoor={onInteractQuizDoor} onCollectSafetyGear={onCollectSafetyGear} onOpenChemicalSearch={onOpenChemicalSearch} onOpenReactionTable={onOpenReactionTable} onLeaveChemicalBench={onLeaveChemicalBench} onInteractionPrompt={onInteractionPrompt} onInteractPoster={onInteractPoster} chemicalDoorOpen={chemicalDoorOpen} quizDoorOpen={quizDoorOpen} mouseSensitivity={mouseSensitivity} mobileMoveRef={mobileMoveRef} standRequest={standRequest} seatedInQuizRoom={quizSeated} obstacles={obstacles} reactionRunId={reactionResult?.runId ?? null} reactionStationPosition={reactionResult?.stationPosition ?? null} reactionFocus={Boolean(reactionResult && (reactionResult.id === "magnesium_oxygen" || /2?\s*mg\s*\+\s*o[₂2]\s*→\s*2?\s*mgo/i.test(reactionResult.equation || "")))} />
-    <GlovedPickupHand enabled={safetyGear.gloves === "worn"} coatWorn={safetyGear.coat === "worn"} hidden={hideGlovedHand || Boolean(reactionResult)} />
+    <LabFixtures language={language} onTheorySelect={onTheorySelect} /><Door language={language} />
+    <LabPeople language={language} safetyReady={Object.values(safetyGear).every((status) => status === "worn")} />
+    {!reactionResult && !quizSeated && <FirstPersonBody />}
+    <ReactionInspectCamera active={Boolean(reactionResult)} pivotX={reactionResult?.stationPosition?.[0] ?? 0} pivotZ={reactionResult?.stationPosition?.[1] ?? 0} />
+    <Player enabled={controlsEnabled} movementLocked={movementLocked} inventoryChemicals={inventoryChemicals} onSelectInventoryChemical={onSelectInventoryChemical} onNearTable={onNearTable} onNearQuizSeat={onNearQuizSeat} onSitQuizSeat={onSitQuizSeat} onInteractQuiz={onInteractQuiz} onInteractChemicalDoor={onInteractChemicalDoor} onInteractQuizDoor={onInteractQuizDoor} onCollectSafetyGear={onCollectSafetyGear} onOpenChemicalSearch={onOpenChemicalSearch} onOpenReactionTable={onOpenReactionTable} onToggleHeldChemical={onToggleHeldChemical} onLeaveChemicalBench={onLeaveChemicalBench} onInteractionPrompt={onInteractionPrompt} onInteractPoster={onInteractPoster} chemicalDoorOpen={chemicalDoorOpen} quizDoorOpen={quizDoorOpen} mouseSensitivity={mouseSensitivity} mobileMoveRef={mobileMoveRef} standRequest={standRequest} seatedInQuizRoom={quizSeated} obstacles={obstacles} reactionRunId={reactionResult?.runId ?? null} reactionStationPosition={reactionResult?.stationPosition ?? null} reactionFocus={Boolean(reactionResult && (reactionResult.id === "magnesium_oxygen" || /2?\s*mg\s*\+\s*o[₂2]\s*→\s*2?\s*mgo/i.test(reactionResult.equation || "")))} />
+    <GlovedPickupHand enabled={safetyGear.gloves === "worn"} coatWorn={safetyGear.coat === "worn"} hidden={hideGlovedHand || Boolean(reactionResult)} heldChemical={heldChemical} quality={graphicsQuality} />
   </>;
 }
 
